@@ -4,6 +4,8 @@ Private review administration with durable Cloudflare D1 storage. Lexar is the o
 
 ## What is implemented
 
+- In-app user manual at `/manual`, including print/PDF layout, CSV field reference, moderation, export, and AI analysis guidance.
+
 - Authenticated, owner-authorized workspace. Every review, product, import, export, and audit query is scoped to a server-selected brand.
 - Search, product/rating/status/date filters, 25-row pagination, original dates, and complete streamed CSV exports.
 - Import preview, per-record validation, duplicate detection, genuine-source confirmation, and atomic imports (up to 500 reviews / 3 MB per file).
