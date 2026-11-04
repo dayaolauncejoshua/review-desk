@@ -1,0 +1,69 @@
+{% comment %}
+  Review Desk fictional previews from the main workspace. Every visible record is fictional.
+  No credentials in this section. Endpoint exposes only approved, explicitly labelled samples.
+{% endcomment %}
+{% if product and section.settings.show_fictional_preview != false %}
+<section id="fictional-product-reviews" hidden class="lexar-preview-reviews" data-fictional-review-preview data-product-id="{{ product.id }}" data-shop="{{ shop.permanent_domain | escape }}" data-feed="https://brand-review-desk.broadsunbird.chatgpt.site/api/fictional-preview">
+  <div class="lexar-preview-reviews__notice"><strong>Fictional preview — not customer reviews</strong><span>These names, ratings and comments are invented for a demonstration. They are not genuine customer testimonials or verified purchases.</span></div>
+  <h2>Fictional preview reviews</h2>
+  <p data-summary class="lexar-preview-reviews__summary"></p>
+  <p data-message role="status" aria-live="polite">Loading fictional previews…</p>
+  <div data-reviews class="lexar-preview-reviews__grid"></div>
+  <button data-refresh type="button">Refresh reviews</button>
+</section>
+<style>
+.lexar-preview-reviews{max-width:1200px;margin:64px auto;padding:0 24px;color:inherit;font-family:inherit}
+.lexar-preview-reviews__notice{background:#f4f0ff;border:1px solid #ddd3f4;border-radius:10px;padding:16px 20px;margin-bottom:28px;color:#493965;font-size:14px;line-height:1.6}
+.lexar-preview-reviews__notice strong,.lexar-preview-reviews__notice span{display:block}.lexar-preview-reviews__notice strong{font-size:16px}
+.lexar-preview-reviews h2{font:inherit;font-size:30px;font-weight:600;margin:0 0 10px}.lexar-preview-reviews__summary,.lexar-preview-reviews [data-message]{font-size:16px;line-height:1.6;margin:0 0 28px}
+.lexar-preview-reviews__grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.lexar-preview-reviews__card{border:1px solid #dedede;border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.lexar-preview-reviews__stars{color:#a87d26;letter-spacing:3px;font-size:20px}.lexar-preview-reviews__card p{font-size:16px;line-height:1.7;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;flex:1}.lexar-preview-reviews__card footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:14px}.lexar-preview-reviews__card time{opacity:.65}
+.lexar-preview-reviews button{margin-top:24px;font:inherit;background:transparent;color:inherit;border:1px solid #ccc;border-radius:6px;padding:10px 16px;cursor:pointer}.lexar-preview-reviews button:disabled{opacity:.5;cursor:wait}
+@media(max-width:900px){.lexar-preview-reviews__grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.lexar-preview-reviews{margin:36px auto;padding:0 16px}.lexar-preview-reviews__grid{grid-template-columns:1fr}.lexar-preview-reviews h2{font-size:26px}}
+</style>
+<script>
+(()=>{
+  const root=document.querySelector('[data-fictional-review-preview]');
+  if(!root||root.dataset.initialized)return;
+  root.dataset.initialized='true';
+  const list=root.querySelector('[data-reviews]'),message=root.querySelector('[data-message]'),summary=root.querySelector('[data-summary]'),button=root.querySelector('[data-refresh]');
+  let busy=false,version='',timer,controller,failures=0;
+  function element(tag,text,className){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;}
+  async function load(){
+    if(busy||!root.isConnected||document.hidden)return;
+    busy=true;button.disabled=true;controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),12000);
+    try{
+      const response=await fetch(root.dataset.feed+'?shop='+encodeURIComponent(root.dataset.shop)+'&product_id='+encodeURIComponent(root.dataset.productId),{credentials:'omit',cache:'no-store',signal:controller.signal});
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      if(data.fictionalPreview!==true||data.shop!==root.dataset.shop||!Array.isArray(data.reviews))throw Error();
+      const next=JSON.stringify(data);
+      if(next!==version){
+        const fragment=document.createDocumentFragment();
+        data.reviews.forEach(review=>{
+          const rating=Number(review.rating);if(!Number.isInteger(rating)||rating<1||rating>5)return;
+          const card=element('article',undefined,'lexar-preview-reviews__card'),stars=element('div','★'.repeat(rating)+'☆'.repeat(5-rating),'lexar-preview-reviews__stars');
+          stars.setAttribute('aria-label',rating+' out of 5 stars');
+          const footer=element('footer');footer.append(element('strong',review.author));card.append(element('small','Fictional preview — not a customer review'));
+          if(review.reviewed_at){const date=new Date(review.reviewed_at);if(Number.isFinite(date.getTime())){const time=element('time',new Intl.DateTimeFormat('en-CA',{dateStyle:'medium',...(/^\d{4}-\d{2}-\d{2}$/.test(review.reviewed_at)?{timeZone:'UTC'}:{})}).format(date));time.dateTime=review.reviewed_at;footer.append(time);}}
+          card.append(stars,element('p',review.body),footer);fragment.append(card);
+        });
+        list.replaceChildren(fragment);version=next;
+        summary.textContent=data.total?data.total+' fictional preview records':'';
+      }
+      root.hidden=!data.total;message.textContent=data.total>data.reviews.length?'Showing the latest '+data.reviews.length+' fictional previews.':'';
+      failures=0;
+    }catch{failures++;root.hidden=true;message.textContent='Fictional preview feed is temporarily unavailable.';}
+    finally{clearTimeout(timeout);busy=false;button.disabled=false;clearTimeout(timer);if(root.isConnected)timer=setTimeout(load,Math.min(30000,5000*Math.max(1,failures)));}
+  }
+  button.addEventListener('click',()=>{clearTimeout(timer);load();});
+  const onVisibility=()=>{clearTimeout(timer);if(!document.hidden)load();};document.addEventListener('visibilitychange',onVisibility);
+  const cleanup=()=>{clearTimeout(timer);controller?.abort();document.removeEventListener('visibilitychange',onVisibility);};
+  document.addEventListener('shopify:section:unload',event=>{if(event.target.contains(root))cleanup();});
+  window.addEventListener('pagehide',cleanup,{once:true});load();
+})();
+</script>
+{% endif %}
+{% schema %}
+{"name":"Customer Reviews","settings":[{"type":"text","id":"heading","label":"Heading","default":"Customer reviews"},{"type":"checkbox","id":"show_fictional_preview","label":"Show fictional preview reviews","default":true,"info":"Displays clearly labelled fictional records from Review Desk. Turn off to hide the preview."}],"presets":[{"name":"Customer Reviews"}]}
+{% endschema %}

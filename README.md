@@ -24,6 +24,14 @@ Registration is **not Shopify installation or proof of store ownership**. Each S
 
 ## Activation boundary
 
+### Main-workspace fictional previews
+
+Sample CSVs can now be confirmed in the main workspace as **fictional previews**. Detection selects the appropriate acknowledgment instead of disabling confirmation. The server stores them with source `fictional_preview`, starts them pending, and prefixes the body with an explicit fiction label when missing. A genuine-review confirmation cannot substitute for the fiction acknowledgment. All records in a mixed sample import are treated as fictional.
+
+`public/demo/lexar-main-fictional-preview-reviews.csv` contains ten explicitly labelled TB-500 examples. Genuine-review exports and the signed genuine storefront proxy exclude these records. `preview_only=1` exports fictional records explicitly. The separate, read-only `/api/fictional-preview` feed returns only approved fictional records for a registered Shopify domain and product, permits its registered storefront origin, and includes no private moderation fields.
+
+`public/shopify/fictional-preview-reviews.liquid` displays that feed with a prominent fiction notice and a fiction label on every card. It is hidden until there are approved records and updates every five seconds while visible. Its **Show fictional preview reviews** section setting hides the entire feature. Installation on the Lexar live theme was explicitly requested for this preview; this is not genuine customer review collection.
+
 ### Connected draft testing
 
 `/draft` is an owner-authorized, server-persisted testing workspace. Its `lexar-draft` storage scope keeps sample imports, moderation, audit events, exports, and catalog records separate from the `lexar` genuine review scope. Creating it copies the existing Lexar catalog metadata only. Uploading a catalog there does not write to Shopify or product metafields.

@@ -78,7 +78,7 @@ async function prepareImport(csv: string, brand: string) {
     const existing = (await db.prepare(sql).bind(brand,...hashes,...sources).all<{fingerprint:string;source_id:string|null}>()).results;
     for (const record of group) if (existing.some(r=>r.fingerprint===record.hash || record.sourceId && r.source_id===record.sourceId)) record.duplicate=true;
   }
-  const sampleData = rows.some(row => row.source?.trim().toLowerCase() === 'demo' || /^(?:DEMO-|LEXAR-QA-|LEXAR-FICTIONAL-PREVIEW-)/i.test(row.source_review_id?.trim() || ''));
+  const sampleData = rows.some(row => ['demo','fictional_preview'].includes(row.source?.trim().toLowerCase()) || /^(?:DEMO-|LEXAR-QA-|LEXAR-FICTIONAL-PREVIEW-|FICTIONAL-PREVIEW-)/i.test(row.source_review_id?.trim() || '') || /^\[Fictional preview/i.test(row.body?.trim() || ''));
   return { records, issues, total: rows.length, duplicates: records.filter(r => r.duplicate).length, unlinked: records.filter(r => !byId.has(r.product)).length, sampleData };
 }
 async function storefront(request: Request) {
@@ -95,8 +95,8 @@ async function storefront(request: Request) {
     const rawPage = url.searchParams.get('page') || '1';
     if (!/^\d+$/.test(rawPage) || Number(rawPage) > 10000 || Number(rawPage) < 1) throw new AppError(400, 'Invalid page.');
     const page = Number(rawPage);
-    const summary = await db.prepare("SELECT count(*) total, avg(rating) average FROM reviews WHERE brand_id=? AND product_id=? AND status='approved'").bind(brand.id, product).first();
-    const results = await db.prepare("SELECT id, author, rating, body, reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' ORDER BY received_at DESC, id DESC LIMIT 10 OFFSET ?").bind(brand.id, product, (page - 1) * 10).all();
+    const summary = await db.prepare("SELECT count(*) total, avg(rating) average FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source!='fictional_preview'").bind(brand.id, product).first();
+    const results = await db.prepare("SELECT id, author, rating, body, reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source!='fictional_preview' ORDER BY received_at DESC, id DESC LIMIT 10 OFFSET ?").bind(brand.id, product, (page - 1) * 10).all();
     return json({ ...summary, reviews: results.results, page });
   }
   if (request.method !== 'POST') throw new AppError(405, 'Method not allowed.');
@@ -119,6 +119,19 @@ async function storefront(request: Request) {
 async function route(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
     let path = (await context.params).path.join('/');
+    if (path === 'fictional-preview') {
+      if (request.method !== 'GET') throw new AppError(405,'This preview endpoint is read-only.');
+      if (variables().REVIEW_DESK_DRAFT_PUBLIC !== '1') throw new AppError(503,'Preview feed is not enabled.');
+      const url = new URL(request.url), domain = shopDomain(url.searchParams.get('shop')), product = productId(url.searchParams.get('product_id')), db = database();
+      const store = await db.prepare('SELECT b.id,b.website FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string}>();
+      if (!store) throw new AppError(404,'Store not registered.');
+      const origin = request.headers.get('origin'), allowed = [new URL(store.website).origin,'https://'+domain];
+      if (origin && !allowed.includes(origin)) throw new AppError(403,'Store origin is not allowed.');
+      if (!await db.prepare('SELECT id FROM products WHERE brand_id=? AND id=?').bind(store.id,product).first()) throw new AppError(404,'Product not found in this store.');
+      const reviews = await db.prepare("SELECT author,rating,body,reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND source='fictional_preview' AND status='approved' ORDER BY received_at DESC,id DESC LIMIT 50").bind(store.id,product).all();
+      const count = await db.prepare("SELECT count(*) total FROM reviews WHERE brand_id=? AND product_id=? AND source='fictional_preview' AND status='approved'").bind(store.id,product).first();
+      return Response.json({fictionalPreview:true,shop:domain,...count,reviews:reviews.results},{headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':origin||allowed[0],'Vary':'Origin'}});
+    }
     if (path === 'storefront-preview') {
       if (request.method !== 'GET') throw new AppError(405, 'This preview endpoint is read-only.');
       if (variables().REVIEW_DESK_DRAFT_PUBLIC !== '1') throw new AppError(503, 'Draft review connection is awaiting activation.');
@@ -229,7 +242,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
       const [records, count, summary, distribution] = await db.batch([
         db.prepare(`SELECT * FROM reviews WHERE ${filters.sql} ORDER BY received_at DESC,id DESC LIMIT 25 OFFSET ?`).bind(...filters.values,(page-1)*25),
         db.prepare(`SELECT count(*) total FROM reviews WHERE ${filters.sql}`).bind(...filters.values),
-        db.prepare("SELECT count(*) total, sum(status='pending') pending, sum(status='approved') approved, avg(CASE WHEN status='approved' THEN rating END) average FROM reviews WHERE brand_id=?").bind(brand),
+        db.prepare("SELECT count(*) total, sum(status='pending') pending, sum(status='approved') approved, sum(source='fictional_preview') fictional, avg(CASE WHEN status='approved' AND source!='fictional_preview' THEN rating END) average FROM reviews WHERE brand_id=?").bind(brand),
         db.prepare('SELECT rating,count(*) total FROM reviews WHERE brand_id=? GROUP BY rating').bind(brand),
       ]);
       return json({ reviews: records.results, total: (count.results[0] as {total:number}).total, summary: summary.results[0], distribution: distribution.results, page, pageSize:25 });
@@ -250,14 +263,14 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     if ((path === 'imports/preview' || path === 'imports/apply') && request.method === 'POST') {
       const data = await body(request), csv = cleanText(data.csv,'CSV',3_000_000), prepared = await prepareImport(csv,brand);
-      if (path === 'imports/preview') return json({ total:prepared.total,duplicates:prepared.duplicates,unlinked:prepared.unlinked,issues:prepared.issues,sampleData:prepared.sampleData,preview:prepared.records.slice(0,5) });
-      if (!draft && (prepared.sampleData || /^lexar-demo-/i.test(String(data.filename || '')))) throw new AppError(400,'This file contains demo reviews. Open Draft testing to import it; no real review records were changed.');
-      if (draft ? data.sampleAcknowledged !== true : data.genuine !== true) throw new AppError(400,draft ? 'Confirm these records are samples for the draft testing workspace.' : 'Confirm the file contains genuine customer reviews. Placeholder reviews must not be imported.');
+      const fictional = !draft && (prepared.sampleData || /^(?:lexar-demo-|.*fictional-preview)/i.test(String(data.filename || '')) || data.previewAcknowledged === true);
+      if (path === 'imports/preview') return json({ total:prepared.total,duplicates:prepared.duplicates,unlinked:prepared.unlinked,issues:prepared.issues,sampleData:prepared.sampleData||fictional,preview:prepared.records.slice(0,5) });
+      if (draft ? data.sampleAcknowledged !== true : fictional ? data.previewAcknowledged !== true : data.genuine !== true) throw new AppError(400,draft ? 'Confirm these records are samples for the draft testing workspace.' : fictional ? 'Confirm these records are fictional previews, not genuine customer reviews.' : 'Confirm the file contains genuine customer reviews.');
       if (prepared.issues.length) throw new AppError(400,`Fix ${prepared.issues.length} invalid records before importing. No records were imported.`);
       const batchId = crypto.randomUUID(), filename = cleanText(data.filename || 'reviews.csv','Filename',200), fresh = prepared.records.filter(r=>!r.duplicate);
       if (!fresh.length) return json({ inserted:0,duplicates:prepared.duplicates,batchId:null });
       const statements = [db.prepare('INSERT INTO import_batches(id,brand_id,actor_id,filename,total,created_at) VALUES (?,?,?,?,?,?)').bind(batchId,brand,user.userId,filename,prepared.total,now),
-        ...fresh.map(r=>db.prepare("INSERT INTO reviews(id,brand_id,product_id,product_title,source_id,author,rating,body,status,source,reviewed_at,received_at,fingerprint,batch_id,version) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,1) ON CONFLICT DO NOTHING").bind(r.id,brand,r.product,r.title,r.sourceId,r.author,r.rating,r.text,draft ? 'draft_sample' : 'import',r.date,now,r.hash,batchId)),
+        ...fresh.map(r=>db.prepare("INSERT INTO reviews(id,brand_id,product_id,product_title,source_id,author,rating,body,status,source,reviewed_at,received_at,fingerprint,batch_id,version) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,1) ON CONFLICT DO NOTHING").bind(r.id,brand,r.product,r.title,r.sourceId,r.author,r.rating,fictional&&!/^\[Fictional preview/i.test(r.text)?'[Fictional preview — not a customer review] '+r.text:r.text,draft ? 'draft_sample' : fictional ? 'fictional_preview' : 'import',r.date,now,r.hash,batchId)),
         db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'reviews_imported',JSON.stringify({batchId,filename,records:fresh.length}),now)];
       const result = await db.batch(statements);
       const inserted = result.slice(1,-1).reduce((sum,r)=>sum+Number(r.meta.changes||0),0);
@@ -265,6 +278,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     if (path === 'export' && request.method === 'GET') {
       const filters = conditions(url.searchParams,brand);
+      if (!draft) filters.sql += url.searchParams.get('preview_only') === '1' ? " AND source='fictional_preview'" : " AND source!='fictional_preview'";
       const ceiling = await db.prepare(`SELECT max(rowid) last FROM reviews WHERE ${filters.sql}`).bind(...filters.values).first<{ last:number|null }>();
       const encoder = new TextEncoder(); let cursor = 0, first = true, ended = false;
       const stream = new ReadableStream({
