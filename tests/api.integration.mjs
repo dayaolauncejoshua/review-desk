@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+const base = process.env.REVIEW_TEST_URL || 'http://127.0.0.1:5173';
+if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base)) throw new Error('Integration tests only run against a loopback test server.');
+const run = 'TEST-' + crypto.randomUUID();
+let cookie = '', checks = 0;
+async function call(path, data, options = {}) {
+  const response = await fetch(base + '/api/' + path, { method: data === undefined ? 'GET' : 'POST', headers: { ...(cookie ? { Cookie: cookie } : {}), ...(data === undefined ? {} : { Origin: base, 'X-Review-Desk': '1', 'Content-Type': 'application/json' }), ...options.headers }, body: data === undefined ? undefined : JSON.stringify(data) });
+  const result = response.headers.get('Content-Type')?.includes('application/json') ? await response.json() : await response.text();
+  return { response, result };
+}
+function check(name, value) { assert.ok(value, name); checks++; console.log('PASS ' + name); }
+let result = await call('me');check('anonymous API access is rejected', result.response.status === 401);
+const login = await fetch(base + '/signin-with-chatgpt?return_to=/', { redirect: 'manual' });
+cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+check('local test sign-in issues a session', !!cookie);
+result = await call('bootstrap', {});assert.equal(result.response.status, 200, JSON.stringify(result.result));
+check('Lexar-only workspace is initialized', result.result.brands.length === 1 && result.result.brands[0].id === 'lexar');
+result = await call('bootstrap', {}, { headers: { Origin: 'https://untrusted.example' } });check('cross-origin writes are rejected', result.response.status === 403);
+result = await call('reviews?brand=oldpc');check('out-of-scope brand is rejected', result.response.status === 400);
+const columns = ['brand','source_review_id','product_id','product_title','author','rating','body','reviewed_at'];
+const quote = x => '"' + String(x).replaceAll('"','""') + '"';
+const rows = Array.from({length:261}, (_,i) => ['lexar',run+'-'+i,'7931590737971','BPC-157',i===0?'=TEST_AUTHOR':run+' customer '+i,(i%5)+1,i===0?run+' line one, with "quotes"\nline two':run+' test fixture review '+i,i===1?'':'2026-01-02']);
+const csv = [columns, ...rows].map(row=>row.map(quote).join(',')).join('\r\n');
+result = await call('imports/preview?brand=lexar', {csv});assert.equal(result.response.status,200,JSON.stringify(result.result));
+check('quoted multiline CSV validates all 261 rows', result.result.total === 261 && result.result.issues.length === 0);
+const wrongBrandCsv=[columns,['oldpc',run+'wrong','7931590737971','BPC','Customer',5,'Genuine source text','2026-01-02']].map(row=>row.map(quote).join(',')).join('\r\n');
+result=await call('imports/preview?brand=lexar',{csv:wrongBrandCsv});check('cross-brand records fail validation',result.result.issues.length===1);
+result=await call('imports/apply?brand=lexar',{csv:wrongBrandCsv,filename:'cross-brand.csv',genuine:true});check('invalid import makes no changes',result.response.status===400);
+result=await call('imports/apply?brand=lexar',{csv,filename:'integration-test.csv',genuine:false});check('genuine-review confirmation is required',result.response.status===400);
+result=await call('imports/apply?brand=lexar',{csv,filename:'integration-test.csv',genuine:true});assert.equal(result.response.status,200,JSON.stringify(result.result));check('all 261 genuine-confirmed test records import as a single batch',result.result.inserted===261);
+result=await call('imports/apply?brand=lexar',{csv,filename:'integration-test.csv',genuine:true});check('reimport does not duplicate reviews',result.result.inserted===0&&result.result.duplicates===261);
+result=await call('reviews?brand=lexar&q='+run+'&status=pending&page=1');assert.equal(result.response.status,200,JSON.stringify(result.result));check('inbox pagination returns 25 of 261 pending reviews',result.result.total===261&&result.result.reviews.length===25&&result.result.reviews.every(row=>row.status==='pending'));
+const review=result.result.reviews[0];
+result=await call('reviews?brand=lexar&q='+run+'&page=11');check('last page is available',result.result.reviews.length===11);
+result=await call('reviews/moderate?brand=lexar',{id:review.id,version:review.version,status:'approved'});check('moderation succeeds for the expected version',result.response.status===200);
+result=await call('reviews/moderate?brand=lexar',{id:review.id,version:review.version,status:'rejected'});check('stale moderation is rejected',result.response.status===409);
+result=await call('reviews/moderate?brand=lexar',{id:crypto.randomUUID(),version:1,status:'approved'});check('unknown review cannot be moderated',result.response.status===404);
+result=await call('audit?brand=lexar');check('moderation has exactly one audit event',result.result.events.filter(event=>event.review_id===review.id).length===1);
+result=await call('export?brand=lexar&q='+run);
+check('export is a download',result.response.headers.get('Content-Disposition')?.includes('attachment'));
+const exportText=result.result;
+check('export includes all pages and both streaming chunks',(exportText.match(new RegExp(run+'-\\d+','g'))||[]).length===261);
+check('export preserves embedded quotations and newlines',exportText.includes('line one, with ""quotes""\nline two'));
+check('export neutralizes spreadsheet formulas',exportText.includes("'=TEST_AUTHOR"));
+result=await call('export?brand=lexar&q='+run+'&status=approved');check('filtered export includes only the approved review',(result.result.match(new RegExp(run+'-\\d+','g'))||[]).length===1);
+result=await call('shopify/proxy?shop=434ean-aa.myshopify.com&product_id=7931590737971');check('unsigned storefront reads are rejected',result.response.status===401);
+result=await call('reviews?brand=lexar&from=2026-02-31');check('impossible dates are rejected',result.response.status===400);
+console.log(`${checks} integration checks passed. Local-only fixture batch: ${run}`);

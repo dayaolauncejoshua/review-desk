@@ -1,0 +1,46 @@
+{% comment %}
+  Genuine product reviews. Requires a Shopify app proxy at /apps/brand-reviews
+  forwarding to the public Review Desk backend's /api/shopify/proxy endpoint.
+  Keep disabled until the signed proxy is configured and tested.
+{% endcomment %}
+{% if product %}
+<section id="genuine-reviews-{{ section.id }}" class="genuine-reviews" data-product-id="{{ product.id }}" data-proxy="{{ section.settings.proxy_path | escape }}">
+  <header><div><h2>{{ section.settings.heading | escape }}</h2><p data-summary>No published reviews yet.</p></div><button type="button" data-write>Write a review</button></header>
+  <p data-message role="status" aria-live="polite">Loading customer reviews…</p>
+  <div data-reviews></div><button type="button" data-more hidden>Load more reviews</button>
+  <form data-review-form hidden>
+    <h3>Share your experience</h3>
+    <label>Your name<input name="author" required maxlength="100" autocomplete="name"></label>
+    <label>Rating<select name="rating" required><option value="">Choose a rating</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label>
+    <label>Your review<textarea name="body" required minlength="10" maxlength="5000" rows="5"></textarea></label>
+    <label class="genuine-reviews__trap" aria-hidden="true">Leave empty<input name="website" tabindex="-1" autocomplete="off"></label>
+    <p>Reviews are moderated before publication. Your review is not labelled as a verified purchase unless an order has been checked.</p>
+    <button type="submit">Submit review</button>
+  </form>
+</section>
+<style>
+  .genuine-reviews{max-width:1100px;margin:50px auto;padding:30px 22px;color:inherit;font-family:inherit}
+  .genuine-reviews header{display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid #ddd;padding-bottom:22px}.genuine-reviews h2{margin:0 0 12px}.genuine-reviews p{font-size:14px;line-height:1.8}.genuine-reviews button{font:inherit;border:1px solid currentColor;background:transparent;color:inherit;padding:11px 18px;border-radius:6px;cursor:pointer}.genuine-reviews button:disabled{opacity:.5;cursor:wait}.genuine-reviews article{padding:23px 0;border-bottom:1px solid #e8e8e8}.genuine-reviews article p{white-space:pre-wrap;overflow-wrap:anywhere}.genuine-reviews article small{opacity:.65}.genuine-reviews [data-stars]{letter-spacing:3px;color:#b48b36;margin-bottom:8px}.genuine-reviews form{max-width:600px;margin-top:30px}.genuine-reviews form label{display:grid;gap:8px;font-size:14px;margin:18px 0}.genuine-reviews input,.genuine-reviews select,.genuine-reviews textarea{font:inherit;color:inherit;background:transparent;padding:12px;border:1px solid #ccc;border-radius:5px;width:100%;box-sizing:border-box}.genuine-reviews .genuine-reviews__trap{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.genuine-reviews [hidden]{display:none!important}.genuine-reviews [data-more]{margin-top:20px}
+  @media(max-width:600px){.genuine-reviews header{align-items:flex-start;flex-direction:column}.genuine-reviews{margin:25px auto;padding:22px 16px}}
+</style>
+<script>
+(()=>{
+  const root=document.getElementById('genuine-reviews-{{ section.id }}');if(!root||root.dataset.initialized)return;root.dataset.initialized='true';
+  const list=root.querySelector('[data-reviews]'),message=root.querySelector('[data-message]'),summary=root.querySelector('[data-summary]'),more=root.querySelector('[data-more]'),form=root.querySelector('form');let page=0,busy=false;
+  const proxy=root.dataset.proxy;
+  if(!proxy||!proxy.startsWith('/apps/')||proxy.includes('?')||proxy.includes('#')){message.textContent='Customer reviews are not connected yet.';root.querySelector('[data-write]').hidden=true;return;}
+  const endpoint=n=>proxy+'?product_id='+encodeURIComponent(root.dataset.productId)+'&page='+n;
+  async function load(){if(busy)return;busy=true;more.disabled=true;try{const response=await fetch(endpoint(page+1),{headers:{Accept:'application/json'}});if(!response.ok)throw Error();const data=await response.json();if(!Array.isArray(data.reviews))throw Error();page++;
+    summary.textContent=data.total?data.total+' customer review'+(data.total===1?'':'s')+' · '+Number(data.average).toFixed(1)+' / 5':'No published reviews yet.';
+    data.reviews.forEach(review=>{const article=document.createElement('article'),stars=document.createElement('div'),author=document.createElement('strong'),text=document.createElement('p'),date=document.createElement('small');const rating=Math.max(1,Math.min(5,Number(review.rating)||1));stars.dataset.stars='';stars.textContent='★'.repeat(rating)+'☆'.repeat(5-rating);stars.setAttribute('aria-label',rating+' out of 5 stars');author.textContent=review.author;text.textContent=review.body;date.textContent=review.reviewed_at?new Intl.DateTimeFormat(document.documentElement.lang||'en',{dateStyle:'medium',...(/^\d{4}-\d{2}-\d{2}$/.test(review.reviewed_at)?{timeZone:'UTC'}:{})}).format(new Date(review.reviewed_at)):'';article.append(stars,author,text,date);list.appendChild(article);});
+    message.textContent='';more.hidden=page*10>=data.total;
+  }catch{message.textContent='Customer reviews are temporarily unavailable. Please try again later.';}finally{busy=false;more.disabled=false;}}
+  root.querySelector('[data-write]').addEventListener('click',()=>{form.hidden=!form.hidden;if(!form.hidden)form.querySelector('input').focus();});more.addEventListener('click',load);
+  form.addEventListener('submit',async event=>{event.preventDefault();if(!form.reportValidity())return;const button=form.querySelector('button[type=submit]');button.disabled=true;message.textContent='Submitting your review…';try{const response=await fetch(endpoint(1),{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))});let result;try{result=await response.json();}catch{throw Error('Review submission is unavailable. Please try again later.');}if(!response.ok)throw Error(result.error||'Review could not be submitted.');message.textContent=result.message;form.reset();form.hidden=true;}catch(error){message.textContent=error.message;}finally{button.disabled=false;}});
+  load();
+})();
+</script>
+{% endif %}
+{% schema %}
+{"name":"Genuine product reviews","settings":[{"type":"text","id":"heading","label":"Heading","default":"Customer reviews"},{"type":"text","id":"proxy_path","label":"Shopify app proxy path","default":"/apps/brand-reviews","info":"Activate only after the signed app proxy and public backend are configured."}],"presets":[{"name":"Genuine product reviews"}]}
+{% endschema %}

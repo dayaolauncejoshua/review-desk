@@ -1,0 +1,247 @@
+import { env } from 'cloudflare:workers';
+import { getChatGPTUser } from '../../chatgpt-auth';
+import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, validProxySignature, type ReviewRow } from '@/lib/reviews';
+
+export const dynamic = 'force-dynamic';
+const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+function database() { if (!env.DB) throw new AppError(503, 'Review database is not configured.'); return env.DB; }
+async function body(request: Request): Promise<Record<string, unknown>> {
+  if (Number(request.headers.get('content-length') || 0) > 3_200_000) throw new AppError(413, 'Request is too large.');
+  const raw = await request.text();
+  if (raw.length > 3_200_000) throw new AppError(413, 'Request is too large.');
+  try { const value = JSON.parse(raw); if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error(); return value; }
+  catch { throw new AppError(400, 'Send a JSON object.'); }
+}
+function csrf(request: Request) {
+  if (request.headers.get('origin') !== new URL(request.url).origin || request.headers.get('x-review-desk') !== '1') throw new AppError(403, 'This action must originate from your review dashboard.');
+}
+function conditions(params: URLSearchParams, brand: string) {
+  const clauses = ['brand_id = ?'], values: (string | number)[] = [brand];
+  const status = params.get('status'), product = params.get('product'), search = params.get('q'), rating = params.get('rating');
+  if (status && status !== 'all') { if (!STATUSES.includes(status as typeof STATUSES[number])) throw new AppError(400, 'Invalid review status.'); clauses.push('status = ?'); values.push(status); }
+  if (product) { clauses.push('product_id = ?'); values.push(productId(product)); }
+  if (search) {
+    const term = cleanText(search, 'Search', 200).replace(/[\\%_]/g, '\\$&');
+    clauses.push("(body LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\' OR product_title LIKE ? ESCAPE '\\')");
+    values.push(`%${term}%`, `%${term}%`, `%${term}%`);
+  }
+  if (rating) { if (!/^[1-5]$/.test(rating)) throw new AppError(400, 'Invalid rating.'); clauses.push('rating = ?'); values.push(Number(rating)); }
+  for (const [key, operator] of [['from', '>='], ['to', '<=']] as const) {
+    const date = params.get(key);
+    if (date) { if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !reviewDate(date)) throw new AppError(400, 'Invalid date filter.'); clauses.push(`substr(reviewed_at, 1, 10) ${operator} ?`); values.push(date); }
+  }
+  if (params.get('from') && params.get('to') && params.get('from')! > params.get('to')!) throw new AppError(400, 'Start date must be before end date.');
+  return { sql: clauses.join(' AND '), values };
+}
+async function getBrands() {
+  return (await database().prepare(`SELECT b.*, (SELECT count(*) FROM products p WHERE p.brand_id=b.id) product_count,
+    (SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count FROM brands b ORDER BY b.id`).all()).results;
+}
+type ImportRecord = { id: string; product: string; title: string; sourceId: string | null; author: string; rating: number; text: string; date: string | null; hash: string; duplicate: boolean };
+async function prepareImport(csv: string, brand: string) {
+  const rows = parseCsv(csv);
+  if (rows.length > 500) throw new AppError(413, 'Import up to 500 reviews per file. Split larger source files into batches; exports always include every matching review.');
+  const db = database();
+  const catalog = (await db.prepare('SELECT id, handle, title FROM products WHERE brand_id=?').bind(brand).all<{ id: string; handle: string; title: string }>()).results;
+  const byId = new Map(catalog.map(p => [p.id, p])), byHandle = new Map(catalog.map(p => [p.handle, p]));
+  const seen = new Set<string>(), records: ImportRecord[] = [], issues: { row: number; message: string }[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    try {
+      const row = rows[i];
+      if (row.brand && row.brand.trim().toLowerCase() !== brand) throw new AppError(400, `This record belongs to ${row.brand}, not ${brand}. Import each brand separately.`);
+      const product = row.product_id ? productId(row.product_id.trim()) : byHandle.get(row.product_handle?.trim())?.id;
+      if (!product) throw new AppError(400, 'Product handle was not found. Sync the catalog or supply a Shopify product_id.');
+      const match = byId.get(product);
+      if (row.product_handle && match && row.product_handle.trim() !== match.handle) throw new AppError(400, 'Product ID and handle refer to different products.');
+      const author = cleanText(row.author, 'Author', 100), text = cleanText(row.body, 'Review', 10000, 3);
+      if (!/^[1-5]$/.test(row.rating.trim())) throw new AppError(400, 'Rating must be a whole number from 1 to 5.');
+      const rating = Number(row.rating), date = reviewDate(row.reviewed_at?.trim() || '');
+      const sourceId = row.source_review_id?.trim() ? cleanText(row.source_review_id, 'Source review ID', 150) : null;
+      const hash = await fingerprint([brand, product, author.toLowerCase(), rating, text, date]);
+      const identity = sourceId ? `source:${sourceId}` : `hash:${hash}`;
+      const duplicate = seen.has(identity) || seen.has(`hash:${hash}`);
+      seen.add(identity); seen.add(`hash:${hash}`);
+      records.push({ id: crypto.randomUUID(), product, title: match?.title || row.product_title?.trim() || `Product ${product}`, sourceId, author, rating, text, date, hash, duplicate });
+    } catch (error) { issues.push({ row: i + 2, message: error instanceof Error ? error.message : 'Invalid record.' }); }
+  }
+  for (let start = 0; start < records.length; start += 40) {
+    const group = records.slice(start,start+40), hashes = group.map(r=>r.hash), sources = group.flatMap(r=>r.sourceId ? [r.sourceId] : []);
+    const sql = `SELECT fingerprint,source_id FROM reviews WHERE brand_id=? AND (fingerprint IN (${hashes.map(()=>'?').join(',')})${sources.length ? ` OR source_id IN (${sources.map(()=>'?').join(',')})` : ''})`;
+    const existing = (await db.prepare(sql).bind(brand,...hashes,...sources).all<{fingerprint:string;source_id:string|null}>()).results;
+    for (const record of group) if (existing.some(r=>r.fingerprint===record.hash || record.sourceId && r.source_id===record.sourceId)) record.duplicate=true;
+  }
+  return { records, issues, total: rows.length, duplicates: records.filter(r => r.duplicate).length, unlinked: records.filter(r => !byId.has(r.product)).length };
+}
+async function storefront(request: Request) {
+  const url = new URL(request.url), db = database();
+  const shop = url.searchParams.get('shop');
+  const brand = await db.prepare('SELECT id FROM brands WHERE domain=?').bind(shop || '').first<{ id: string }>();
+  if (!brand) throw new AppError(401, 'Unknown store.');
+  const variables = env as unknown as Record<string, string | undefined>;
+  const secret = variables[`SHOPIFY_PROXY_SECRET_${brand.id.toUpperCase()}`];
+  if (!secret || !await validProxySignature(url.searchParams, secret)) throw new AppError(401, 'Shopify proxy verification failed.');
+  const product = productId(url.searchParams.get('product_id'));
+  if (!await db.prepare('SELECT id FROM products WHERE brand_id=? AND id=?').bind(brand.id, product).first()) throw new AppError(404, 'Product not found in this store.');
+  if (request.method === 'GET') {
+    const rawPage = url.searchParams.get('page') || '1';
+    if (!/^\d+$/.test(rawPage) || Number(rawPage) > 10000 || Number(rawPage) < 1) throw new AppError(400, 'Invalid page.');
+    const page = Number(rawPage);
+    const summary = await db.prepare("SELECT count(*) total, avg(rating) average FROM reviews WHERE brand_id=? AND product_id=? AND status='approved'").bind(brand.id, product).first();
+    const results = await db.prepare("SELECT id, author, rating, body, reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' ORDER BY received_at DESC, id DESC LIMIT 10 OFFSET ?").bind(brand.id, product, (page - 1) * 10).all();
+    return json({ ...summary, reviews: results.results, page });
+  }
+  if (request.method !== 'POST') throw new AppError(405, 'Method not allowed.');
+  const data = await body(request);
+  if (data.website) throw new AppError(400, 'Submission rejected.');
+  const author = cleanText(data.author, 'Name', 100), text = cleanText(data.body, 'Review', 5000, 10);
+  const rating = Number(data.rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new AppError(400, 'Choose a rating from 1 to 5.');
+  const bucket = Math.floor(Date.now() / 60000), limitKey = `${brand.id}:${bucket}`;
+  const rate = await db.prepare('INSERT INTO rate_limits (key,count,expires_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count').bind(limitKey, (bucket + 2) * 60000).first<{ count: number }>();
+  if (Number(rate?.count) > 50) throw new AppError(429, 'Too many submissions. Please try again shortly.');
+  const now = new Date().toISOString(), hash = await fingerprint([brand.id, product, author.toLowerCase(), rating, text]);
+  const title = await db.prepare('SELECT title FROM products WHERE brand_id=? AND id=?').bind(brand.id, product).first<{ title: string }>();
+  await db.batch([
+    db.prepare("INSERT INTO reviews (id,brand_id,product_id,product_title,author,rating,body,status,source,reviewed_at,received_at,fingerprint,version) VALUES (?,?,?,?,?,?,?,'pending','storefront',?,?,?,1) ON CONFLICT(brand_id,fingerprint) DO NOTHING").bind(crypto.randomUUID(), brand.id, product, title!.title, author, rating, text, now, now, hash),
+    db.prepare('DELETE FROM rate_limits WHERE expires_at < ?').bind(Date.now()),
+  ]);
+  return json({ message: 'Thank you. Your review has been submitted for moderation.' }, 202);
+}
+async function route(request: Request, context: { params: Promise<{ path: string[] }> }) {
+  try {
+    const path = (await context.params).path.join('/');
+    if (path === 'shopify/proxy') return await storefront(request);
+    const user = await getChatGPTUser();
+    if (!user) throw new AppError(401, 'Sign in to your review workspace.');
+    if (request.method !== 'GET') csrf(request);
+    const db = database(), url = new URL(request.url), now = new Date().toISOString();
+    let workspace = await db.prepare("SELECT owner_id FROM workspaces WHERE id='primary'").first<{ owner_id: string }>();
+    if (path === 'bootstrap' && request.method === 'POST') {
+      if (!workspace) {
+        await db.prepare("INSERT INTO workspaces(id,owner_id,created_at) VALUES ('primary',?,?) ON CONFLICT(id) DO NOTHING").bind(user.userId, now).run();
+        workspace = await db.prepare("SELECT owner_id FROM workspaces WHERE id='primary'").first<{ owner_id: string }>();
+      }
+      if (workspace?.owner_id !== user.userId) throw new AppError(403, 'This workspace belongs to another account.');
+      await db.batch(BRAND_DEFAULTS.map(b => db.prepare('INSERT INTO brands(id,name,domain,website,created_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(b.id,b.name,b.domain,b.website,now)));
+      return json({ ready: true, brands: await getBrands() });
+    }
+    if (path === 'me' && request.method === 'GET') {
+      if (workspace && workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
+      return json({ ready: !!workspace, brands: workspace ? await getBrands() : [], user: { name: user.displayName, email: user.email }, storefrontActive: false });
+    }
+    if (!workspace) throw new AppError(409, 'Create your review workspace first.');
+    if (workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
+    const brand = assertBrand(url.searchParams.get('brand'));
+    if (path === 'products' && request.method === 'GET') {
+      const result = await db.prepare('SELECT id,title,handle,image FROM products WHERE brand_id=? ORDER BY title LIMIT 5000').bind(brand).all();
+      return json({ products: result.results });
+    }
+    if (path === 'catalog/import' && request.method === 'POST') {
+      const data=await body(request), config=BRAND_DEFAULTS.find(b=>b.id===brand)!;
+      if(data.sourceStore!==config.domain)throw new AppError(400,'The catalog must belong to the selected Shopify store.');
+      const catalog=data.catalog as {products?:unknown[]}|undefined;
+      if(!catalog||!Array.isArray(catalog.products)||!catalog.products.length||catalog.products.length>5000)throw new AppError(400,'Upload a Shopify product catalog JSON containing 1–5,000 products.');
+      const ids=new Set<string>(),handles=new Set<string>();
+      const items=catalog.products.map(value=>{
+        const item=value as {id:unknown;handle:unknown;title:unknown;images?:{src:string}[]};
+        const id=productId(item.id),handle=cleanText(item.handle,'Product handle',255),title=cleanText(item.title,'Product title',255);
+        if(!/^[a-z0-9-]+$/.test(handle)||ids.has(id)||handles.has(handle))throw new AppError(400,'Catalog contains invalid or duplicate product identifiers.');
+        ids.add(id);handles.add(handle);
+        const image=item.images?.[0]?.src||null;
+        if(image&&(!image.startsWith('https://')||image.length>2000))throw new AppError(400,'Product image URL must use HTTPS.');
+        return{id,handle,title,image};
+      });
+      for(let start=0;start<items.length;start+=50)await db.batch(items.slice(start,start+50).map(p=>db.prepare('INSERT INTO products(brand_id,id,handle,title,image,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at').bind(brand,p.id,p.handle,p.title,p.image,now)));
+      await db.batch([db.prepare('UPDATE brands SET catalog_at=? WHERE id=?').bind(now,brand),db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'catalog_imported',`${items.length} products uploaded from ${config.domain}`,now)]);
+      return json({count:items.length,brands:await getBrands()});
+    }
+    if (path === 'catalog/sync' && request.method === 'POST') {
+      const config = BRAND_DEFAULTS.find(b => b.id === brand)!;
+      const all: { id: string; handle: string; title: string; image: string | null }[] = [];
+      for (let page = 1; page <= 21; page++) {
+        const response = await fetch(`${config.website}/products.json?limit=250&page=${page}`, { headers:{Accept:'application/json'}, signal: AbortSignal.timeout(20000) });
+        if (!response.ok) throw new AppError(502, `Shopify catalog returned ${response.status}. Your reviews have not been changed.`);
+        const payload = await response.json() as { products?: { id: number; handle: string; title: string; images?: { src: string }[] }[] };
+        if (!Array.isArray(payload.products)) throw new AppError(502, 'The storefront did not return a product catalog.');
+        if (page === 21 && payload.products.length) throw new AppError(413, 'This catalog requires an authenticated Shopify connection for more than 5,000 products.');
+        all.push(...payload.products.map(p => ({ id: productId(p.id), handle: p.handle, title: p.title, image: p.images?.[0]?.src || null })));
+        if (payload.products.length < 250) break;
+      }
+      for (let start = 0; start < all.length; start += 50) await db.batch(all.slice(start,start+50).map(p => db.prepare('INSERT INTO products(brand_id,id,handle,title,image,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at').bind(brand,p.id,p.handle,p.title,p.image,now)));
+      await db.batch([
+        db.prepare('UPDATE brands SET catalog_at=? WHERE id=?').bind(now,brand),
+        db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'catalog_synced',`${all.length} public products`,now),
+      ]);
+      return json({ count: all.length, brands: await getBrands() });
+    }
+    if (path === 'reviews' && request.method === 'GET') {
+      const filters = conditions(url.searchParams,brand);
+      const page = Number(url.searchParams.get('page') || '1');
+      if (!Number.isInteger(page) || page < 1 || page > 100000) throw new AppError(400,'Invalid page.');
+      const [records, count, summary, distribution] = await db.batch([
+        db.prepare(`SELECT * FROM reviews WHERE ${filters.sql} ORDER BY received_at DESC,id DESC LIMIT 25 OFFSET ?`).bind(...filters.values,(page-1)*25),
+        db.prepare(`SELECT count(*) total FROM reviews WHERE ${filters.sql}`).bind(...filters.values),
+        db.prepare("SELECT count(*) total, sum(status='pending') pending, sum(status='approved') approved, avg(CASE WHEN status='approved' THEN rating END) average FROM reviews WHERE brand_id=?").bind(brand),
+        db.prepare('SELECT rating,count(*) total FROM reviews WHERE brand_id=? GROUP BY rating').bind(brand),
+      ]);
+      return json({ reviews: records.results, total: (count.results[0] as {total:number}).total, summary: summary.results[0], distribution: distribution.results, page, pageSize:25 });
+    }
+    if (path === 'reviews/moderate' && request.method === 'POST') {
+      const data = await body(request), id = cleanText(data.id,'Review ID',100), status = String(data.status), version = Number(data.version);
+      if (!STATUSES.includes(status as typeof STATUSES[number]) || !Number.isInteger(version) || version < 1) throw new AppError(400,'Invalid moderation action.');
+      const existing = await db.prepare('SELECT status,version FROM reviews WHERE id=? AND brand_id=?').bind(id,brand).first<{ status:string;version:number }>();
+      if (!existing) throw new AppError(404,'Review not found for this brand.');
+      if (existing.version !== version) throw new AppError(409,'This review changed in another tab. Refresh before moderating.');
+      if (existing.status === status) return json({ unchanged:true });
+      const result = await db.batch([
+        db.prepare('UPDATE reviews SET status=?,version=version+1 WHERE id=? AND brand_id=? AND version=?').bind(status,id,brand,version),
+        db.prepare('INSERT INTO audit_events(id,brand_id,review_id,actor_id,action,from_status,to_status,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),brand,id,user.userId,'status_changed',existing.status,status,now),
+      ]);
+      if (!result[0].meta.changes) throw new AppError(409,'This review changed in another tab. Refresh before moderating.');
+      return json({ updated:true });
+    }
+    if ((path === 'imports/preview' || path === 'imports/apply') && request.method === 'POST') {
+      const data = await body(request), csv = cleanText(data.csv,'CSV',3_000_000), prepared = await prepareImport(csv,brand);
+      if (path === 'imports/preview') return json({ total:prepared.total,duplicates:prepared.duplicates,unlinked:prepared.unlinked,issues:prepared.issues,preview:prepared.records.slice(0,5) });
+      if (data.genuine !== true) throw new AppError(400,'Confirm the file contains genuine customer reviews. Placeholder reviews must not be imported.');
+      if (prepared.issues.length) throw new AppError(400,`Fix ${prepared.issues.length} invalid records before importing. No records were imported.`);
+      const batchId = crypto.randomUUID(), filename = cleanText(data.filename || 'reviews.csv','Filename',200), fresh = prepared.records.filter(r=>!r.duplicate);
+      if (!fresh.length) return json({ inserted:0,duplicates:prepared.duplicates,batchId:null });
+      const statements = [db.prepare('INSERT INTO import_batches(id,brand_id,actor_id,filename,total,created_at) VALUES (?,?,?,?,?,?)').bind(batchId,brand,user.userId,filename,prepared.total,now),
+        ...fresh.map(r=>db.prepare("INSERT INTO reviews(id,brand_id,product_id,product_title,source_id,author,rating,body,status,source,reviewed_at,received_at,fingerprint,batch_id,version) VALUES (?,?,?,?,?,?,?,?,'pending','import',?,?,?,?,1) ON CONFLICT DO NOTHING").bind(r.id,brand,r.product,r.title,r.sourceId,r.author,r.rating,r.text,r.date,now,r.hash,batchId)),
+        db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'reviews_imported',JSON.stringify({batchId,filename,records:fresh.length}),now)];
+      const result = await db.batch(statements);
+      const inserted = result.slice(1,-1).reduce((sum,r)=>sum+Number(r.meta.changes||0),0);
+      return json({ inserted,duplicates:prepared.total-inserted,batchId });
+    }
+    if (path === 'export' && request.method === 'GET') {
+      const filters = conditions(url.searchParams,brand);
+      const ceiling = await db.prepare(`SELECT max(rowid) last FROM reviews WHERE ${filters.sql}`).bind(...filters.values).first<{ last:number|null }>();
+      const encoder = new TextEncoder(); let cursor = 0, first = true, ended = false;
+      const stream = new ReadableStream({
+        async pull(controller) {
+          try {
+            if (first) { controller.enqueue(encoder.encode('\uFEFF'+csvLine(['brand','review_id','source_review_id','product_id','product_title','author','rating','body','reviewed_at','received_at','status','source','purchase_verified']))); first=false; }
+            if (ended || !ceiling?.last) { controller.close(); return; }
+            const chunk = await db.prepare(`SELECT rowid export_rowid,* FROM reviews WHERE ${filters.sql} AND rowid>? AND rowid<=? ORDER BY rowid LIMIT 250`).bind(...filters.values,cursor,ceiling.last).all<ReviewRow & {export_rowid:number}>();
+            for (const r of chunk.results) controller.enqueue(encoder.encode(csvLine([r.brand_id,r.id,r.source_id,r.product_id,r.product_title,r.author,r.rating,r.body,r.reviewed_at,r.received_at,r.status,r.source,false])));
+            if (!chunk.results.length || chunk.results.length<250) { ended=true; controller.close(); }
+            else cursor=chunk.results[chunk.results.length-1].export_rowid;
+          } catch(error) { controller.error(error); }
+        }
+      });
+      return new Response(stream,{headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="${brand}-reviews-${now.slice(0,10)}.csv"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+    }
+    if (path === 'audit' && request.method === 'GET') {
+      const events = await db.prepare('SELECT a.*,r.author,r.product_title FROM audit_events a LEFT JOIN reviews r ON r.id=a.review_id AND r.brand_id=a.brand_id WHERE a.brand_id=? ORDER BY a.created_at DESC,a.id DESC LIMIT 100').bind(brand).all();
+      return json({ events: events.results });
+    }
+    throw new AppError(404,'Endpoint not found.');
+  } catch(error) {
+    if (error instanceof AppError) return json({error:error.message},error.status);
+    console.error('[Review Desk]',error);
+    return json({error:'The request could not be completed. Your data has not been discarded. Please retry.'},500);
+  }
+}
+export const GET = route;
+export const POST = route;

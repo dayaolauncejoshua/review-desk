@@ -1,0 +1,44 @@
+﻿# Lexar Review Desk
+
+Private review administration with durable Cloudflare D1 storage. Lexar is the only enabled brand. OLDPC is deferred.
+
+## What is implemented
+
+- Authenticated, owner-authorized workspace. Every review, product, import, export, and audit query is scoped to a server-selected brand.
+- Search, product/rating/status/date filters, 25-row pagination, original dates, and complete streamed CSV exports.
+- Import preview, per-record validation, duplicate detection, genuine-source confirmation, and atomic imports (up to 500 reviews / 3 MB per file).
+- Moderation with version checks and an audit event in the same transaction. Original content and ratings cannot be silently edited.
+- Public catalog sync and manual catalog JSON upload, without product or order writes. The manual upload path works when storefront protection blocks server-side public catalog requests.
+- Signed Shopify app-proxy backend and downloadable product review section. Customer submissions enter the pending queue. Only approved reviews are returned publicly.
+- No placeholder reviews, seeded customer records, fabricated dates, or verified-purchase claims.
+
+## Activation boundary
+
+The default hosted Site is owner-private. It is an administration app, not an anonymously accessible customer review endpoint. Customer collection is intentionally shown as **Not connected**.
+
+Before activating the storefront widget:
+
+1. Open the private app and create the owner workspace.
+2. Sync Lexar's catalog. Import only authentic historical reviews, if available.
+3. Register the Shopify app and configure `/apps/brand-reviews` to forward to a publicly reachable `/api/shopify/proxy` backend.
+4. Set `SHOPIFY_PROXY_SECRET_LEXAR` in the backend environment. Never place the secret in theme code or browser JavaScript.
+5. Preserve protected admin routes and owner authorization if deploying the backend to public ingress. A private Sites dispatch gate does not allow anonymous Shopify proxy requests; changing audience requires explicit approval.
+6. Test a customer submission, moderation, brand/product isolation, and a complete export. Only then install `public/shopify/lexar-reviews.liquid` and replace the placeholder section.
+
+Purchase verification and automated review-request emails are not enabled. The original 143 hard-coded theme reviews remain outside this app and are not imported.
+
+## Local development
+
+Node >=22.13 is required. Install the dependencies, generate migrations with `npm run db:generate`, and build with `npm run build`.
+
+Apply each local migration once:
+
+```
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_heavy_salo.sql
+```
+
+Run `npm run dev -- --hostname 127.0.0.1 --port 5173`. Local sign-in is available at `/signin-with-chatgpt?return_to=/`; the mock identity exists only on loopback development requests and is not included in production.
+
+Run `node tests/api.integration.mjs` against that local server. Tests refuse non-loopback URLs and create clearly labelled local fixture records. Runtime database files and environment files are ignored and are not published.
+
+Hosting identity and D1 bindings are in `.openai/hosting.json`. Hosted migrations are applied by the Sites deployment workflow. Never replay or edit applied migrations.
