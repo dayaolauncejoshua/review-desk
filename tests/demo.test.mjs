@@ -1,0 +1,68 @@
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { buildSync } from 'esbuild';
+
+const compiled = buildSync({ entryPoints: ['lib/demo/index.ts'], bundle: true, platform: 'browser', format: 'esm', write: false, target: 'es2022' }).outputFiles[0].text;
+const { demoApi, resetDemo, demoExportCsv } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+const memory = new Map(); let requests = 0;
+globalThis.window = { localStorage: { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) } };
+globalThis.fetch = async () => { requests++; throw Error('Demo must never send a network request.'); };
+const csv = readFileSync('public/demo/lexar-demo-reviews.csv', 'utf8');
+beforeEach(() => { memory.clear(); requests = 0; });
+
+test('demo starts with 30 positive sample reviews and ordinary names', async () => {
+  const first = await demoApi('reviews?brand=lexar&page=1'), second = await demoApi('reviews?brand=lexar&page=2');
+  assert.equal(first.total, 30); assert.equal(first.reviews.length, 25); assert.equal(second.reviews.length, 5);
+  assert.ok([...first.reviews, ...second.reviews].every(row => row.rating >= 4 && !/fictional|test|mock/i.test(row.author) && row.source === 'demo'));
+  assert.equal(requests, 0);
+});
+test('demo moderation persists locally, logs changes, and rejects stale versions', async () => {
+  const record = (await demoApi('reviews?brand=lexar&status=pending')).reviews[0];
+  await demoApi('reviews/moderate?brand=lexar', { id: record.id, version: record.version, status: 'approved' });
+  await assert.rejects(demoApi('reviews/moderate?brand=lexar', { id: record.id, version: record.version, status: 'rejected' }), /another tab/);
+  assert.equal((await demoApi('reviews?brand=lexar&status=approved')).total, 11);
+  assert.equal((await demoApi('audit?brand=lexar')).events.length, 1);
+  assert.equal(requests, 0);
+});
+test('sample CSV imports after Start empty; duplicate imports skip all records', async () => {
+  resetDemo(true);
+  assert.equal((await demoApi('reviews?brand=lexar')).total, 0);
+  const preview = await demoApi('imports/preview?brand=lexar', { csv });
+  assert.equal(preview.total, 30); assert.equal(preview.duplicates, 0); assert.equal(preview.issues.length, 0);
+  await assert.rejects(demoApi('imports/apply?brand=lexar', { csv, genuine: false }), /Confirm/);
+  const imported = await demoApi('imports/apply?brand=lexar', { csv, genuine: true });
+  assert.equal(imported.inserted, 30);
+  assert.equal((await demoApi('reviews?brand=lexar&status=pending')).total, 30);
+  const duplicate = await demoApi('imports/apply?brand=lexar', { csv, genuine: true });
+  assert.equal(duplicate.inserted, 0); assert.equal(duplicate.duplicates, 30);
+  assert.equal(requests, 0);
+});
+test('demo filters and complete CSV exports include all pages with demo provenance', async () => {
+  const all = demoExportCsv(new URLSearchParams({ brand: 'lexar' }));
+  assert.equal((all.match(/"demo"/g) || []).length, 30);
+  const approved = demoExportCsv(new URLSearchParams({ brand: 'lexar', status: 'approved' }));
+  assert.equal((approved.match(/"demo"/g) || []).length, 10);
+  const record = (await demoApi('reviews?brand=lexar')).reviews[0];
+  assert.equal((await demoApi('reviews?brand=lexar&q=' + encodeURIComponent(record.author))).total, 1);
+  assert.ok((await demoApi('reviews?brand=lexar&product=' + record.product_id)).reviews.every(row => row.product_id === record.product_id));
+  assert.equal(requests, 0);
+});
+test('reset touches only demo storage and catalog operations never contact Shopify', async () => {
+  memory.set('unrelated-data', 'preserve'); resetDemo(true); resetDemo();
+  assert.equal(memory.get('unrelated-data'), 'preserve');
+  assert.equal((await demoApi('reviews?brand=lexar')).total, 30);
+  assert.equal((await demoApi('catalog/sync?brand=lexar', {})).count, 46);
+  await assert.rejects(demoApi('unknown?brand=lexar'), /No live request/);
+  await assert.rejects(demoApi('reviews?brand=oldpc'), /Lexar only/);
+  assert.equal(requests, 0);
+});
+test('invalid import commits no partial sample rows', async () => {
+  resetDemo(true);
+  const invalid = csv.replace('"lexar","DEMO-001"', '"oldpc","DEMO-001"');
+  const preview = await demoApi('imports/preview?brand=lexar', { csv: invalid });
+  assert.equal(preview.issues.length, 1);
+  await assert.rejects(demoApi('imports/apply?brand=lexar', { csv: invalid, genuine: true }), /Fix every invalid/);
+  assert.equal((await demoApi('reviews?brand=lexar')).total, 0);
+  assert.equal(requests, 0);
+});

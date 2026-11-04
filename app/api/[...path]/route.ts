@@ -72,7 +72,8 @@ async function prepareImport(csv: string, brand: string) {
     const existing = (await db.prepare(sql).bind(brand,...hashes,...sources).all<{fingerprint:string;source_id:string|null}>()).results;
     for (const record of group) if (existing.some(r=>r.fingerprint===record.hash || record.sourceId && r.source_id===record.sourceId)) record.duplicate=true;
   }
-  return { records, issues, total: rows.length, duplicates: records.filter(r => r.duplicate).length, unlinked: records.filter(r => !byId.has(r.product)).length };
+  const sampleData = rows.some(row => row.source?.trim().toLowerCase() === 'demo' || /^(?:DEMO-|LEXAR-QA-|LEXAR-FICTIONAL-PREVIEW-)/i.test(row.source_review_id?.trim() || ''));
+  return { records, issues, total: rows.length, duplicates: records.filter(r => r.duplicate).length, unlinked: records.filter(r => !byId.has(r.product)).length, sampleData };
 }
 async function storefront(request: Request) {
   const url = new URL(request.url), db = database();
@@ -204,7 +205,8 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     if ((path === 'imports/preview' || path === 'imports/apply') && request.method === 'POST') {
       const data = await body(request), csv = cleanText(data.csv,'CSV',3_000_000), prepared = await prepareImport(csv,brand);
-      if (path === 'imports/preview') return json({ total:prepared.total,duplicates:prepared.duplicates,unlinked:prepared.unlinked,issues:prepared.issues,preview:prepared.records.slice(0,5) });
+      if (path === 'imports/preview') return json({ total:prepared.total,duplicates:prepared.duplicates,unlinked:prepared.unlinked,issues:prepared.issues,sampleData:prepared.sampleData,preview:prepared.records.slice(0,5) });
+      if (prepared.sampleData || /^lexar-demo-/i.test(String(data.filename || ''))) throw new AppError(400,'This file contains demo reviews. Open Demo walkthrough to import it; no real review records were changed.');
       if (data.genuine !== true) throw new AppError(400,'Confirm the file contains genuine customer reviews. Placeholder reviews must not be imported.');
       if (prepared.issues.length) throw new AppError(400,`Fix ${prepared.issues.length} invalid records before importing. No records were imported.`);
       const batchId = crypto.randomUUID(), filename = cleanText(data.filename || 'reviews.csv','Filename',200), fresh = prepared.records.filter(r=>!r.duplicate);

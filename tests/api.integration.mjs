@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 const base = process.env.REVIEW_TEST_URL || 'http://127.0.0.1:5173';
 if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base)) throw new Error('Integration tests only run against a loopback test server.');
 const run = 'TEST-' + crypto.randomUUID();
@@ -45,5 +46,8 @@ check('export preserves embedded quotations and newlines',exportText.includes('l
 check('export neutralizes spreadsheet formulas',exportText.includes("'=TEST_AUTHOR"));
 result=await call('export?brand=lexar&q='+run+'&status=approved');check('filtered export includes only the approved review',(result.result.match(new RegExp(run+'-\\d+','g'))||[]).length===1);
 result=await call('shopify/proxy?shop=434ean-aa.myshopify.com&product_id=7931590737971');check('unsigned storefront reads are rejected',result.response.status===401);
+const sampleCsv=readFileSync('public/demo/lexar-demo-reviews.csv','utf8');
+result=await call('imports/preview?brand=lexar',{csv:sampleCsv});check('real workspace identifies sample CSV',result.result.sampleData===true);
+result=await call('imports/apply?brand=lexar',{csv:sampleCsv,filename:'lexar-demo-reviews.csv',genuine:true});check('real workspace refuses sample import even with confirmation',result.response.status===400);
 result=await call('reviews?brand=lexar&from=2026-02-31');check('impossible dates are rejected',result.response.status===400);
 console.log(`${checks} integration checks passed. Local-only fixture batch: ${run}`);

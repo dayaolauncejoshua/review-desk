@@ -16,6 +16,12 @@ Private review administration with durable Cloudflare D1 storage. Lexar is the o
 
 ## Activation boundary
 
+### Demo walkthrough
+
+`/demo` uses a separate browser-local dataset with 30 positive sample reviews and ordinary reviewer names. A persistent demo banner and demo detail labels identify the samples. Moderation, CSV import preview/apply, filtering, pagination, activity, catalog actions, and complete CSV exports operate only in browser storage. The demo transport has no fetch or live-API fallback. Reset demo restores the prepared samples; Start empty allows rehearsing the CSV import. Demo exports are labelled by filename and source. Recognized demo CSVs are rejected by the live import endpoint, even if a genuine-data confirmation is supplied.
+
+Sample data must never be published or represented as genuine customer feedback. The demo remains behind the existing Site sign-in; it does not change the Site audience or Shopify integration.
+
 The default hosted Site is owner-private. It is an administration app, not an anonymously accessible customer review endpoint. Customer collection is intentionally shown as **Not connected**.
 
 Before activating the storefront widget:

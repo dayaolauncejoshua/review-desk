@@ -1,0 +1,762 @@
+{
+    "products":  [
+                     {
+                         "id":  "7931597357107",
+                         "handle":  "tb-500-10mg",
+                         "title":  "TB-500",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/TB-50010mg.jpg?v=1787665985"
+                     },
+                     {
+                         "id":  "7931591163955",
+                         "handle":  "survodutide",
+                         "title":  "Survodutide",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Survodutide10mg.jpg?v=1787664219"
+                     },
+                     {
+                         "id":  "7931591131187",
+                         "handle":  "semaglutide",
+                         "title":  "Semaglutide",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Semaglutide5mg.jpg?v=1787664060"
+                     },
+                     {
+                         "id":  "7931591098419",
+                         "handle":  "cagrilintide",
+                         "title":  "Cagrilintide",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Cagrilintide10mg.jpg?v=1787664256"
+                     },
+                     {
+                         "id":  "7931591065651",
+                         "handle":  "reconstitution-solution-1",
+                         "title":  "Reconstitution Solution",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/ReconstitutionSolution30ml.jpg?v=1787667802"
+                     },
+                     {
+                         "id":  "7931591032883",
+                         "handle":  "bpc-157-tb-500-20mg",
+                         "title":  "BPC-157 + TB-500",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/BPC-157_TB-50010mg.jpg?v=1787666148"
+                     },
+                     {
+                         "id":  "7931591000115",
+                         "handle":  "igf-1-lr3-1mg",
+                         "title":  "IGF-1 LR3 (Long R3)",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/IGF-1LR31mg.jpg?v=1787665041"
+                     },
+                     {
+                         "id":  "7931590901811",
+                         "handle":  "retatrutide-20mg",
+                         "title":  "Retatrutide",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Retatrutide15mg.jpg?v=1787668944"
+                     },
+                     {
+                         "id":  "7931590869043",
+                         "handle":  "gh-ipamorelin-5mg",
+                         "title":  "Ipamorelin",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Ipamorelin10mg.jpg?v=1787664544"
+                     },
+                     {
+                         "id":  "7931590836275",
+                         "handle":  "epitalon-10mg",
+                         "title":  "Epitalon (Epithalon)",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Epithalon10mg.jpg?v=1787667356"
+                     },
+                     {
+                         "id":  "7931590770739",
+                         "handle":  "dsip-5mg",
+                         "title":  "DSIP",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/DSIP5mg.jpg?v=1787667301"
+                     },
+                     {
+                         "id":  "7931590737971",
+                         "handle":  "bpc-157-10mg",
+                         "title":  "BPC-157",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/BPC-1575mg.jpg?v=1787665852"
+                     },
+                     {
+                         "id":  "7931590705203",
+                         "handle":  "ss-31-10mg",
+                         "title":  "SS-31",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/SS-3110mg.jpg?v=1787667407"
+                     },
+                     {
+                         "id":  "7931590672435",
+                         "handle":  "semax-5mg",
+                         "title":  "Semax",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Semax10mg.jpg?v=1787667129"
+                     },
+                     {
+                         "id":  "7931590639667",
+                         "handle":  "thymosin-alpha-1-5mg",
+                         "title":  "Thymosin Alpha-1",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/ThymosinAlpha-15mg.jpg?v=1787666795"
+                     },
+                     {
+                         "id":  "7931590606899",
+                         "handle":  "kpv-10mg",
+                         "title":  "KPV Tripeptide",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/KPV_Ac-KPV-NH2_5mg.jpg?v=1787667001"
+                     },
+                     {
+                         "id":  "7931590574131",
+                         "handle":  "cjc-1295-with-dac-5mg",
+                         "title":  "CJC-1295 with DAC",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/CJC-1295WITHDAC5mg.jpg?v=1787664637"
+                     },
+                     {
+                         "id":  "7931590508595",
+                         "handle":  "selank-5mg",
+                         "title":  "Selank",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Selank10mg.jpg?v=1787667183"
+                     },
+                     {
+                         "id":  "7931590443059",
+                         "handle":  "kisspeptin-10-10mg",
+                         "title":  "Kisspeptin-10",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Kisspeptin-1010mg.jpg?v=1787667501"
+                     },
+                     {
+                         "id":  "7931590410291",
+                         "handle":  "cjc-1295-no-dac-5mg",
+                         "title":  "CJC-1295 (No DAC)",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/CJC-1295NODAC5mg.jpg?v=1787664671"
+                     },
+                     {
+                         "id":  "7931590377523",
+                         "handle":  "vip-10mg",
+                         "title":  "VIP",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/VIP5mg.jpg?v=1787667054"
+                     },
+                     {
+                         "id":  "7931590311987",
+                         "handle":  "aod9604-10mg",
+                         "title":  "AOD9604",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/AOD96045mg.jpg?v=1787664365"
+                     },
+                     {
+                         "id":  "7931590279219",
+                         "handle":  "5-amino-1mq-5mg",
+                         "title":  "5-Amino-1MQ",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/5-Amino1MQ-5mg.jpg?v=1787664439"
+                     },
+                     {
+                         "id":  "7931590246451",
+                         "handle":  "pt-141-10mg",
+                         "title":  "PT-141",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/PT-14110mg.jpg?v=1787667461"
+                     },
+                     {
+                         "id":  "7931590213683",
+                         "handle":  "cjc-1295-ipamorelin-10mg",
+                         "title":  "CJC-1295 No DAC \u0026 Ipamorelin",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/CJC-1295NODAC_Ipamorelin10mg.jpg?v=1787664699"
+                     },
+                     {
+                         "id":  "7931590148147",
+                         "handle":  "reconstitution-solution",
+                         "title":  "Reconstitution Solution (Free Item)",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/ReconstitutionSolution30ml_311547e1-8bed-4a67-a08c-617099a64f81.jpg?v=1787667834"
+                     },
+                     {
+                         "id":  "7931590082611",
+                         "handle":  "tirzepatide-5mg",
+                         "title":  "Tirzepatide",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Tirzepatide10mg.jpg?v=1787664146"
+                     },
+                     {
+                         "id":  "7931590049843",
+                         "handle":  "slu-pp-322-5mg",
+                         "title":  "SLU-PP-332",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/SLU-PP-3325mg.jpg?v=1787664484"
+                     },
+                     {
+                         "id":  "7931590017075",
+                         "handle":  "oxytocin-2mg",
+                         "title":  "Oxytocin",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Oxytocin2mg.jpg?v=1787667635"
+                     },
+                     {
+                         "id":  "7931589984307",
+                         "handle":  "ghrp-2-5mg",
+                         "title":  "GHRP-2",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/GHRP-210mg.jpg?v=1787664774"
+                     },
+                     {
+                         "id":  "7931589951539",
+                         "handle":  "peg-mgf",
+                         "title":  "PEG MGF",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/PEGMGF2mg.jpg?v=1787664877"
+                     },
+                     {
+                         "id":  "7931589918771",
+                         "handle":  "sermorelin-5mg",
+                         "title":  "Sermorelin",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Sermorelin5mg.jpg?v=1787664804"
+                     },
+                     {
+                         "id":  "7931589886003",
+                         "handle":  "igf-des-0-1mg",
+                         "title":  "IGF-DES",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/IGF-DES0.jpg?v=1787665011"
+                     },
+                     {
+                         "id":  "7931589853235",
+                         "handle":  "thymalin-10mg",
+                         "title":  "Thymalin",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Thymalin10mg.jpg?v=1787666884"
+                     },
+                     {
+                         "id":  "7931589820467",
+                         "handle":  "snap-8-10mg",
+                         "title":  "Snap-8",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Snap-810mg.jpg?v=1787667716"
+                     },
+                     {
+                         "id":  "7931589787699",
+                         "handle":  "cerebrolysin-60mg",
+                         "title":  "Cerebrolysin",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Cerebrolysin_60mg.jpg?v=1788422256"
+                     },
+                     {
+                         "id":  "7931589754931",
+                         "handle":  "cagrilintide-samaglutide-peptide-blend",
+                         "title":  "Cagrilintide + Semaglutide",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Cagrilintide_Semaglutide5mg.jpg?v=1787664288"
+                     },
+                     {
+                         "id":  "7931589722163",
+                         "handle":  "glow-bpc-157-ghk-cu-tb-500-peptide-blend-total-70mg",
+                         "title":  "Glow BPC-157 + GHK-CU + TB-500",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/Glow_BPC-157_GHK-CU_TB-500.jpg?v=1788443521"
+                     },
+                     {
+                         "id":  "7931589656627",
+                         "handle":  "benzyl-alcoh-0-9",
+                         "title":  "Benzyl Alcohol 0.9%",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/BenzylAlcohol0.jpg?v=1787667869"
+                     },
+                     {
+                         "id":  "7931589591091",
+                         "handle":  "hgh-191aa-somatropin",
+                         "title":  "HGH 191AA (Somatropin)",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/HGH191AA10mg.jpg?v=1787664842"
+                     },
+                     {
+                         "id":  "7931589558323",
+                         "handle":  "hgh-fragment-176-191-5mg",
+                         "title":  "HGH Fragment 176-191",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/HGHFragment176-1915mg.jpg?v=1787664400"
+                     },
+                     {
+                         "id":  "7931589525555",
+                         "handle":  "oxytocin-acetate-2mg",
+                         "title":  "Oxytocin Acetate",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/OxytocinAcetate2mg.jpg?v=1787667666"
+                     },
+                     {
+                         "id":  "7931589492787",
+                         "handle":  "ghk-cu-tb-500-bpc-157-kpv-peptide-blend-total-80mg",
+                         "title":  "KLOW Blend - GHK-CU + TB-500 + BPC-157 + KPV",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/KLOWBPC-157_TB-500_KPV_GHK-Cu80mg_61d22164-346b-43a1-9158-1cb377163d76.jpg?v=1788443562"
+                     },
+                     {
+                         "id":  "7931371651123",
+                         "handle":  "tadalafil-generic",
+                         "title":  "Tadalafil",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/ChatGPTImageAug1_2026_12_54_04PM_1.png?v=1787653248"
+                     },
+                     {
+                         "id":  "7931371421747",
+                         "handle":  "sildenafil-generic",
+                         "title":  "Sildenafil",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/ChatGPTImageAug1_2026_12_54_12PM_1.png?v=1787653247"
+                     },
+                     {
+                         "id":  "7931371225139",
+                         "handle":  "flibanserin-generic",
+                         "title":  "Flibanserin",
+                         "image":  "https://cdn.shopify.com/s/files/1/0707/3647/8259/files/ChatGPT_Image_Aug_1__2026__12_54_18_PM-removebg-preview.png?v=1787653245"
+                     }
+                 ],
+    "reviews":  [
+                    {
+                        "id":  "sample-001",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931597357107",
+                        "product_title":  "TB-500",
+                        "source_id":  "DEMO-001",
+                        "author":  "Evan Mercer",
+                        "rating":  4,
+                        "body":  "arrived sooner than i expected. everything was packed really well",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:01:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-002",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591163955",
+                        "product_title":  "Survodutide",
+                        "source_id":  "DEMO-002",
+                        "author":  "Sophie Bennett",
+                        "rating":  5,
+                        "body":  "easy order, clear updates and no hassle. pretty happy with it",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:02:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-003",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591131187",
+                        "product_title":  "Semaglutide",
+                        "source_id":  "DEMO-003",
+                        "author":  "Liam Foster",
+                        "rating":  5,
+                        "body":  "Packaging was neat and nothing damaged. would order from here again",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:03:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-004",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931597357107",
+                        "product_title":  "TB-500",
+                        "source_id":  "DEMO-004",
+                        "author":  "Chloe Martin",
+                        "rating":  5,
+                        "body":  "first time using the site, checkout was simple enough on my phone",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:04:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-005",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591163955",
+                        "product_title":  "Survodutide",
+                        "source_id":  "DEMO-005",
+                        "author":  "Noah Ellis",
+                        "rating":  5,
+                        "body":  "got exactly what i ordered, labels were clear too. all good",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:05:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-006",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591131187",
+                        "product_title":  "Semaglutide",
+                        "source_id":  "DEMO-006",
+                        "author":  "Maya Brooks",
+                        "rating":  4,
+                        "body":  "had a question before ordering and got a helpful reply. appreciated that",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:06:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-007",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931597357107",
+                        "product_title":  "TB-500",
+                        "source_id":  "DEMO-007",
+                        "author":  "Owen Clarke",
+                        "rating":  5,
+                        "body":  "everything came sealed and well protected, nice job on the packing",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:07:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-008",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591163955",
+                        "product_title":  "Survodutide",
+                        "source_id":  "DEMO-008",
+                        "author":  "Emma Reid",
+                        "rating":  5,
+                        "body":  "order went through quick and the tracking updates were useful",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:08:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-009",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591131187",
+                        "product_title":  "Semaglutide",
+                        "source_id":  "DEMO-009",
+                        "author":  "Lucas Hayes",
+                        "rating":  5,
+                        "body":  "the product info was easy to find. didnt have to dig around for it",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:09:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-010",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931597357107",
+                        "product_title":  "TB-500",
+                        "source_id":  "DEMO-010",
+                        "author":  "Ava Collins",
+                        "rating":  5,
+                        "body":  "plain packaging which i liked. order was complete and arrived fine",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:10:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-011",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591163955",
+                        "product_title":  "Survodutide",
+                        "source_id":  "DEMO-011",
+                        "author":  "Nathan Walsh",
+                        "rating":  4,
+                        "body":  "pretty smooth from ordering to delivery, no complaints from me",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:11:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-012",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591131187",
+                        "product_title":  "Semaglutide",
+                        "source_id":  "DEMO-012",
+                        "author":  "Isla Turner",
+                        "rating":  5,
+                        "body":  "good communication, i knew what was happening with my order",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:12:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-013",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931597357107",
+                        "product_title":  "TB-500",
+                        "source_id":  "DEMO-013",
+                        "author":  "Ethan Parker",
+                        "rating":  5,
+                        "body":  "site worked well on mobile, took me a couple mins to checkout",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:13:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-014",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591163955",
+                        "product_title":  "Survodutide",
+                        "source_id":  "DEMO-014",
+                        "author":  "Grace Morgan",
+                        "rating":  5,
+                        "body":  "packed alot better than i expected. everything stayed in place",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:14:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-015",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591131187",
+                        "product_title":  "Semaglutide",
+                        "source_id":  "DEMO-015",
+                        "author":  "Caleb Ross",
+                        "rating":  5,
+                        "body":  "confirmation came through straight away. tracking followed after",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:15:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-016",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931597357107",
+                        "product_title":  "TB-500",
+                        "source_id":  "DEMO-016",
+                        "author":  "Hannah Bell",
+                        "rating":  4,
+                        "body":  "Really tidy packaging. its a small thing but makes a good impression",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:16:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-017",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591163955",
+                        "product_title":  "Survodutide",
+                        "source_id":  "DEMO-017",
+                        "author":  "Daniel Hughes",
+                        "rating":  5,
+                        "body":  "simple checkout and clear prices. easy to see what i was getting",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:17:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-018",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591131187",
+                        "product_title":  "Semaglutide",
+                        "source_id":  "DEMO-018",
+                        "author":  "Ella Fraser",
+                        "rating":  5,
+                        "body":  "support answered my shipping question without making it complicated",
+                        "status":  "pending",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:18:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-019",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931597357107",
+                        "product_title":  "TB-500",
+                        "source_id":  "DEMO-019",
+                        "author":  "Ryan Mitchell",
+                        "rating":  5,
+                        "body":  "all the items matched my order, nothing missing. happy with that",
+                        "status":  "approved",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:19:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-020",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591163955",
+                        "product_title":  "Survodutide",
+                        "source_id":  "DEMO-020",
+                        "author":  "Leah Cooper",
+                        "rating":  5,
+                        "body":  "delivery was straightforward and the box was well sealed",
+                        "status":  "approved",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:20:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-021",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591131187",
+                        "product_title":  "Semaglutide",
+                        "source_id":  "DEMO-021",
+                        "author":  "Adam Lawson",
+                        "rating":  4,
+                        "body":  "found the size i wanted easily. ordering didnt take long at all",
+                        "status":  "approved",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:21:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-022",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931597357107",
+                        "product_title":  "TB-500",
+                        "source_id":  "DEMO-022",
+                        "author":  "Zoe Campbell",
+                        "rating":  5,
+                        "body":  "nice clear labels and carefully packed. everything arrived intact",
+                        "status":  "approved",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:22:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-023",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591163955",
+                        "product_title":  "Survodutide",
+                        "source_id":  "DEMO-023",
+                        "author":  "Jacob Miller",
+                        "rating":  5,
+                        "body":  "wasnt sure about shipping at first, the updates helped alot",
+                        "status":  "approved",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:23:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-024",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591131187",
+                        "product_title":  "Semaglutide",
+                        "source_id":  "DEMO-024",
+                        "author":  "Clara Shaw",
+                        "rating":  5,
+                        "body":  "good overall experience. the order page was clear and easy to use",
+                        "status":  "approved",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:24:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-025",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931597357107",
+                        "product_title":  "TB-500",
+                        "source_id":  "DEMO-025",
+                        "author":  "Luke Harrison",
+                        "rating":  5,
+                        "body":  "everything arrived as described, no confusing substitutions or anything",
+                        "status":  "approved",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:25:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-026",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591163955",
+                        "product_title":  "Survodutide",
+                        "source_id":  "DEMO-026",
+                        "author":  "Amelia Scott",
+                        "rating":  4,
+                        "body":  "appreciated the plain box. contents were protected really well inside",
+                        "status":  "approved",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:26:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-027",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591131187",
+                        "product_title":  "Semaglutide",
+                        "source_id":  "DEMO-027",
+                        "author":  "Connor Blake",
+                        "rating":  5,
+                        "body":  "quick reply from support and they explained things clearly",
+                        "status":  "approved",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:27:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-028",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931597357107",
+                        "product_title":  "TB-500",
+                        "source_id":  "DEMO-028",
+                        "author":  "Nora Evans",
+                        "rating":  5,
+                        "body":  "order details were correct and easy to check. pretty painless process",
+                        "status":  "approved",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:28:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-029",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591163955",
+                        "product_title":  "Survodutide",
+                        "source_id":  "DEMO-029",
+                        "author":  "Isaac Wilson",
+                        "rating":  5,
+                        "body":  "no issues with checkout, even on my older phone. worked fine",
+                        "status":  "rejected",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:29:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    },
+                    {
+                        "id":  "sample-030",
+                        "brand_id":  "lexar",
+                        "product_id":  "7931591131187",
+                        "product_title":  "Semaglutide",
+                        "source_id":  "DEMO-030",
+                        "author":  "Ruby Adams",
+                        "rating":  5,
+                        "body":  "happy with how the order was handled. clear updates, tidy packaging",
+                        "status":  "archived",
+                        "source":  "demo",
+                        "reviewed_at":  "2026-11-03",
+                        "received_at":  "2026-11-04T06:30:00.000Z",
+                        "version":  1,
+                        "batch_id":  "demo-initial"
+                    }
+                ]
+}

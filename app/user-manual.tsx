@@ -59,6 +59,7 @@ export default function UserManual({ navigate, downloadTemplate }: { navigate: (
 
       <section id="start" className="content-card manual-chapter">
         <span className="manual-number">01 · GETTING STARTED</span><h2>Your first five minutes</h2>
+        <div className="notice">For a presentation or practice run, <a href="/demo">open the Demo walkthrough</a>. It has ordinary reviewer names and sample reviews, with a clear demo banner. Use Start empty to practise importing the sample CSV, or Reset demo to restore the 30 prepared samples. Demo changes stay in this browser and never update real review records or Shopify.</div>
         <ol className="manual-steps">
           <li><strong>Sign in.</strong> Open Review Desk with the ChatGPT account that owns this workspace. If prompted, click <em>Create Lexar workspace</em>.</li>
           <li><strong>Prepare the product catalog.</strong> Open <em>Store connection</em> to sync Lexar’s public products or upload the catalog JSON.</li>
