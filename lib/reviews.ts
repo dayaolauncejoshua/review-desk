@@ -3,6 +3,13 @@ export const BRAND_DEFAULTS = [
 ] as const;
 export const STATUSES = ['pending', 'approved', 'rejected', 'archived'] as const;
 export type ReviewStatus = typeof STATUSES[number];
+export type ReviewPick = {id:string;version:number};
+export type BulkAction = ReviewStatus|'delete';
+export type BulkPlan = {items:ReviewPick[];total:number;missing:number;stale:number;fictional:number;approved:number};
+export function reviewPicks(value:unknown,max=100):ReviewPick[]{
+  if(!Array.isArray(value)||!value.length||value.length>max)throw new AppError(400,`Select between 1 and ${max} reviews.`);
+  const ids=new Set<string>();return value.map(item=>{if(!item||typeof item!=='object'||Array.isArray(item))throw new AppError(400,'Invalid review selection.');const id=cleanText(item.id,'Review ID',100),version=item.version;if(typeof version!=='number'||!Number.isInteger(version)||version<1||ids.has(id))throw new AppError(400,'Review selections need unique IDs and valid versions.');ids.add(id);return{id,version};});
+}
 export type ReviewRow = {
   id: string; brand_id: string; product_id: string; product_title: string; source_id: string | null;
   author: string; rating: number; body: string; status: ReviewStatus; source: string;

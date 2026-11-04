@@ -12,6 +12,10 @@ Registration is **not Shopify installation or proof of store ownership**. Each S
 
 ## What is implemented
 
+- Bulk moderation with row selection, page selection, and up to 5,000 matching reviews across pages. The confirmation captures a versioned selection; processing uses batches of 100 and reports skipped stale/missing/unchanged rows. Stop halts after the current batch. Store authorization and CSRF checks apply to preview and apply requests.
+- Permanent single and bulk deletion requires an explicit in-dashboard acknowledgment. Version checks protect changed records, and a scoped audit event remains without copying deleted review text. Reimporting a source CSV can recreate deleted reviews.
+- The main inbox defaults to customer reviews. A separate review-type filter exposes fictional previews and all records; the old global fictional-record warning is removed. Fictional records are not deleted automatically. Select the fictional filter, select all matching records, and confirm deletion to remove them and their count.
+
 - In-app user manual at `/manual`, including print/PDF layout, CSV field reference, moderation, export, and AI analysis guidance.
 
 - Authenticated, owner-authorized workspace. Every review, product, import, export, and audit query is scoped to a server-selected brand.

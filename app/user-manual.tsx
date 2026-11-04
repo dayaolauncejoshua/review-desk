@@ -109,7 +109,10 @@ export default function UserManual({ navigate, downloadTemplate }: { navigate: (
         <p>You can return a record to Pending or change its moderation status later. Each change appears in <em>Activity log</em>. Review text and ratings cannot be edited in the moderation panel.</p>
         <p>If you see “changed in another tab,” refresh the inbox and reopen the record before making another decision.</p>
         <button className="button" onClick={() => navigate('reviews')}><Inbox size={16} />Open review inbox</button>
-      </section>
+      <p><strong>Bulk actions:</strong> tick individual reviews or the checkbox at the top of the table. Choose <em>Select all matching reviews</em> to include every page in the current filters. Use Approve, Reject, Archive or Return to pending, review the store and count, then confirm. Up to 5,000 reviews can be selected; narrow the filters for more. Processing shows progress in batches of 100. Keep the page open; Stop finishes the current batch before stopping. Changed records are skipped rather than overwritten.</p>
+<p><strong>Delete:</strong> use the bulk Delete action or Delete review inside a review’s details. Check the permanent-deletion acknowledgment before confirming. Deletion cannot be undone, removes the record from the inbox and feeds, and leaves an audit entry. Importing the original CSV later can recreate it.</p>
+<p><strong>Fictional preview cleanup:</strong> the main inbox shows Customer reviews by default. Choose <em>Review type → Fictional previews</em> to find sample records, then select all matching records and delete them if no longer needed. They remain excluded from the customer-review feed and standard customer exports. Nothing is removed just by changing this filter.</p>
+</section>
 
       <section id="export" className="content-card manual-chapter">
         <span className="manual-number">05 · COMPLETE EXPORTS</span><h2>Export every review, not just one page</h2>

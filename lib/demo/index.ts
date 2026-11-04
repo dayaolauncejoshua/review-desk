@@ -1,5 +1,5 @@
 import seed from './data.json';
-import { AppError, BRAND_DEFAULTS, STATUSES, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, type ReviewRow, type ReviewStatus } from '../reviews';
+import { AppError, BRAND_DEFAULTS, STATUSES, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, reviewPicks, type ReviewRow, type ReviewStatus } from '../reviews';
 
 const STORAGE_KEY = 'lexar-review-desk:demo:v1';
 type Product = { id: string; handle: string; title: string; image: string | null };
@@ -109,6 +109,14 @@ export async function demoApi<T>(path: string, data?: unknown, signal?: AbortSig
       summary: { total: state.reviews.length, pending: state.reviews.filter(row => row.status === 'pending').length, approved: approved.length, average: approved.length ? approved.reduce((sum, row) => sum + row.rating, 0) / approved.length : null },
       distribution: [1, 2, 3, 4, 5].map(rating => ({ rating, total: state.reviews.filter(row => row.rating === rating).length })),
     };
+  } else if(route==='reviews/bulk-preview'){
+    const selection=input.mode==='matching'?matching(state,params).map(({id,version})=>({id,version})):input.mode==='selected'?reviewPicks(input.items,5000):null;
+    if(!selection)throw new AppError(400,'Choose selected or matching reviews.');
+    const rows=selection.flatMap(item=>state.reviews.find(row=>row.id===item.id)||[]),items=selection.filter(item=>rows.some(row=>row.id===item.id));
+    result={items,total:items.length,missing:selection.length-items.length,stale:items.filter(item=>rows.find(row=>row.id===item.id)!.version!==item.version).length,fictional:rows.length,approved:rows.filter(row=>row.status==='approved').length};
+  } else if(route==='reviews/bulk'){
+    const items=reviewPicks(input.items),action=String(input.action);if(action!=='delete'&&!STATUSES.includes(action as ReviewStatus))throw new AppError(400,'Invalid bulk action.');if(action==='delete'&&input.confirmDelete!==true)throw new AppError(400,'Confirm permanent deletion.');
+    let changed=0,unchanged=0,missing=0,conflicts=0;for(const item of items){const row=state.reviews.find(row=>row.id===item.id);if(!row){missing++;continue;}if(row.version!==item.version){conflicts++;continue;}if(action!=='delete'&&row.status===action){unchanged++;continue;}state.events.unshift({id:crypto.randomUUID(),action:action==='delete'?'review_deleted':'status_changed',review_id:row.id,from_status:row.status,...(action==='delete'?{}:{to_status:action}),detail:'Bulk action in demo',created_at:new Date().toISOString()});if(action==='delete')state.reviews=state.reviews.filter(record=>record.id!==row.id);else{row.status=action as ReviewStatus;row.version++;}changed++;}save(state);result={changed,unchanged,missing,conflicts,processed:items.length};
   } else if (route === 'reviews/moderate') {
     const row = state.reviews.find(row => row.id === input.id);
     if (!row) throw new AppError(404, 'Review not found in this demo.');

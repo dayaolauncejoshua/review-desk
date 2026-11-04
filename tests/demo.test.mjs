@@ -11,6 +11,14 @@ globalThis.fetch = async () => { requests++; throw Error('Demo must never send a
 const csv = readFileSync('public/demo/lexar-demo-reviews.csv', 'utf8');
 beforeEach(() => { memory.clear(); requests = 0; });
 
+test('demo bulk moderation and confirmed deletion stay browser-local',async()=>{
+ const plan=await demoApi('reviews/bulk-preview?brand=lexar',{mode:'matching'});assert.equal(plan.total,30);
+ const result=await demoApi('reviews/bulk?brand=lexar',{action:'approved',items:plan.items});assert.equal(result.changed+result.unchanged,30);
+ const fresh=await demoApi('reviews/bulk-preview?brand=lexar',{mode:'matching'});await assert.rejects(demoApi('reviews/bulk?brand=lexar',{action:'delete',items:fresh.items.slice(0,2)}));
+ const deleted=await demoApi('reviews/bulk?brand=lexar',{action:'delete',items:fresh.items.slice(0,2),confirmDelete:true});assert.equal(deleted.changed,2);
+ assert.equal((await demoApi('reviews?brand=lexar')).total,28);assert.equal((await demoApi('audit?brand=lexar')).events.filter(e=>e.action==='review_deleted').length,2);assert.equal(requests,0);
+});
+
 test('demo starts with 30 positive sample reviews and ordinary names', async () => {
   const first = await demoApi('reviews?brand=lexar&page=1'), second = await demoApi('reviews?brand=lexar&page=2');
   assert.equal(first.total, 30); assert.equal(first.reviews.length, 25); assert.equal(second.reviews.length, 5);

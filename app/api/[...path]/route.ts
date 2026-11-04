@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '../../chatgpt-auth';
-import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, validProxySignature, type ReviewRow } from '@/lib/reviews';
+import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, validProxySignature, reviewPicks, type ReviewPick, type ReviewRow } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -20,6 +20,8 @@ function csrf(request: Request) {
 function conditions(params: URLSearchParams, brand: string) {
   const clauses = ['brand_id = ?'], values: (string | number)[] = [brand];
   const status = params.get('status'), product = params.get('product'), search = params.get('q'), rating = params.get('rating');
+  const source=params.get('source');
+  if(source&&source!=='all'){if(source==='customer')clauses.push("source IN ('import','storefront')");else if(source==='fictional')clauses.push("source='fictional_preview'");else throw new AppError(400,'Invalid review type.');}
   if (status && status !== 'all') { if (!STATUSES.includes(status as typeof STATUSES[number])) throw new AppError(400, 'Invalid review status.'); clauses.push('status = ?'); values.push(status); }
   if (product) { clauses.push('product_id = ?'); values.push(productId(product)); }
   if (search) {
@@ -287,15 +289,44 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     if (path === 'reviews' && request.method === 'GET') {
       const filters = conditions(url.searchParams,brand);
+      const scope=conditions(new URLSearchParams({source:url.searchParams.get('source')||'all'}),brand);
       const page = Number(url.searchParams.get('page') || '1');
       if (!Number.isInteger(page) || page < 1 || page > 100000) throw new AppError(400,'Invalid page.');
       const [records, count, summary, distribution] = await db.batch([
         db.prepare(`SELECT * FROM reviews WHERE ${filters.sql} ORDER BY received_at DESC,id DESC LIMIT 25 OFFSET ?`).bind(...filters.values,(page-1)*25),
         db.prepare(`SELECT count(*) total FROM reviews WHERE ${filters.sql}`).bind(...filters.values),
-        db.prepare("SELECT count(*) total, sum(status='pending') pending, sum(status='approved') approved, sum(source='fictional_preview') fictional, avg(CASE WHEN status='approved' AND source!='fictional_preview' THEN rating END) average FROM reviews WHERE brand_id=?").bind(brand),
-        db.prepare('SELECT rating,count(*) total FROM reviews WHERE brand_id=? GROUP BY rating').bind(brand),
+        db.prepare(`SELECT count(*) total, sum(status='pending') pending, sum(status='approved') approved, (SELECT count(*) FROM reviews WHERE brand_id=? AND source='fictional_preview') fictional, avg(CASE WHEN status='approved' AND source!='fictional_preview' THEN rating END) average FROM reviews WHERE ${scope.sql}`).bind(brand,...scope.values),
+        db.prepare(`SELECT rating,count(*) total FROM reviews WHERE ${scope.sql} GROUP BY rating`).bind(...scope.values),
       ]);
       return json({ reviews: records.results, total: (count.results[0] as {total:number}).total, summary: summary.results[0], distribution: distribution.results, page, pageSize:25 });
+    }
+    if (path === 'reviews/bulk-preview' && request.method === 'POST') {
+      const data=await body(request);let rows:{id:string;version:number;status:string;source:string}[]=[],missing=0,stale=0;let items:ReviewPick[]=[];
+      if(data.mode==='matching'){
+        const filters=conditions(url.searchParams,brand);
+        rows=(await db.prepare(`SELECT id,version,status,source FROM reviews WHERE ${filters.sql} ORDER BY received_at DESC,id DESC LIMIT 5001`).bind(...filters.values).all<{id:string;version:number;status:string;source:string}>()).results;
+        if(rows.length>5000)throw new AppError(413,'Select up to 5,000 matching reviews. Narrow the filters for a larger inbox.');
+        items=rows.map(({id,version})=>({id,version}));
+      }else if(data.mode==='selected'){
+        const selection=reviewPicks(data.items,5000);
+        for(let start=0;start<selection.length;start+=40){const group=selection.slice(start,start+40);rows.push(...(await db.prepare(`SELECT id,version,status,source FROM reviews WHERE brand_id=? AND id IN (${group.map(()=>'?').join(',')})`).bind(brand,...group.map(r=>r.id)).all<{id:string;version:number;status:string;source:string}>()).results);}
+        const byId=new Map(rows.map(row=>[row.id,row]));missing=selection.filter(row=>!byId.has(row.id)).length;stale=selection.filter(row=>byId.has(row.id)&&byId.get(row.id)!.version!==row.version).length;items=selection.filter(row=>byId.has(row.id));
+      }else throw new AppError(400,'Choose selected or matching reviews.');
+      return json({items,total:items.length,missing,stale,fictional:rows.filter(r=>r.source==='fictional_preview').length,approved:rows.filter(r=>r.status==='approved').length});
+    }
+    if (path === 'reviews/bulk' && request.method === 'POST') {
+      const data=await body(request),items=reviewPicks(data.items),action=String(data.action);
+      if(action!=='delete'&&!STATUSES.includes(action as typeof STATUSES[number]))throw new AppError(400,'Invalid bulk action.');
+      if(action==='delete'&&data.confirmDelete!==true)throw new AppError(400,'Confirm permanent deletion before deleting reviews.');
+      const current=new Map<string,{id:string;version:number;status:string}>();
+      for(let start=0;start<items.length;start+=40){const group=items.slice(start,start+40),rows=await db.prepare(`SELECT id,version,status FROM reviews WHERE brand_id=? AND id IN (${group.map(()=>'?').join(',')})`).bind(brand,...group.map(r=>r.id)).all<{id:string;version:number;status:string}>();for(const row of rows.results)current.set(row.id,row);}
+      let unchanged=0,missing=0,conflicts=0;const statements=[];
+      for(const item of items){const row=current.get(item.id);if(!row){missing++;continue;}if(row.version!==item.version){conflicts++;continue;}if(action!=='delete'&&row.status===action){unchanged++;continue;}
+        statements.push(action==='delete'?db.prepare('DELETE FROM reviews WHERE id=? AND brand_id=? AND version=?').bind(item.id,brand,item.version):db.prepare('UPDATE reviews SET status=?,version=version+1 WHERE id=? AND brand_id=? AND version=?').bind(action,item.id,brand,item.version));
+        statements.push(db.prepare('INSERT INTO audit_events(id,brand_id,review_id,actor_id,action,from_status,to_status,detail,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),brand,item.id,user.userId,action==='delete'?'review_deleted':'status_changed',row.status,action==='delete'?null:action,'Bulk action from dashboard',now));
+      }
+      const result=statements.length?await db.batch(statements):[];let changed=0;for(let i=0;i<result.length;i+=2){if(result[i].meta.changes)changed++;else conflicts++;}
+      return json({changed,unchanged,missing,conflicts,processed:items.length});
     }
     if (path === 'reviews/moderate' && request.method === 'POST') {
       const data = await body(request), id = cleanText(data.id,'Review ID',100), status = String(data.status), version = Number(data.version);
