@@ -16,6 +16,16 @@ Private review administration with durable Cloudflare D1 storage. Lexar is the o
 
 ## Activation boundary
 
+### Connected draft testing
+
+`/draft` is an owner-authorized, server-persisted testing workspace. Its `lexar-draft` storage scope keeps sample imports, moderation, audit events, exports, and catalog records separate from the `lexar` genuine review scope. Creating it copies the existing Lexar catalog metadata only. Uploading a catalog there does not write to Shopify or product metafields.
+
+Import `public/demo/lexar-demo-one-product-reviews.csv`, acknowledge samples, then approve one record. A read-only `/api/storefront-preview?product_id=...` endpoint returns only approved draft samples and public display fields, with an explicit sample flag. Set `REVIEW_DESK_DRAFT_PUBLIC=1` to enable that endpoint; keep the Site's current audience until the owner explicitly authorizes public ingress. Pin `REVIEW_DESK_OWNER_ID` to the existing primary workspace owner before changing audience. All administrative APIs still require ChatGPT identity, owner authorization, and CSRF checks for writes.
+
+Install `public/shopify/lexar-draft-reviews.liquid` as `sections/rv-product-reviews.liquid` **only** on unpublished theme `test` / `146981748787`. Verify its role immediately before uploading; never pass `--allow-live`. The section is guarded by that exact ID and `theme.role == 'unpublished'`. It reads the public sample feed every five seconds while visible, includes a persistent sample notice, and never submits or writes data. Rejecting or returning a review to pending removes it on the next refresh. Up to the latest 50 approved samples are displayed. No Shopify app, API token, or app proxy is required for this read-only draft test.
+
+The previous CSV snapshot generator is superseded by this connected section; running it and pushing its output would replace the connection with a snapshot again. This test setup does not activate genuine customer review collection or modify the live theme.
+
 ### Demo walkthrough
 
 `/demo` uses a separate browser-local dataset with 30 positive sample reviews and ordinary reviewer names. A persistent demo banner and demo detail labels identify the samples. Moderation, CSV import preview/apply, filtering, pagination, activity, catalog actions, and complete CSV exports operate only in browser storage. The demo transport has no fetch or live-API fallback. Reset demo restores the prepared samples; Start empty allows rehearsing the CSV import. Demo exports are labelled by filename and source. Recognized demo CSVs are rejected by the live import endpoint, even if a genuine-data confirmation is supplied.

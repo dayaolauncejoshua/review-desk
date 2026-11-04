@@ -4,6 +4,8 @@ import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, cleanText, csvLine, fi
 
 export const dynamic = 'force-dynamic';
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+const DRAFT_BRAND = 'lexar-draft';
+const variables = () => env as unknown as Record<string, string | undefined>;
 function database() { if (!env.DB) throw new AppError(503, 'Review database is not configured.'); return env.DB; }
 async function body(request: Request): Promise<Record<string, unknown>> {
   if (Number(request.headers.get('content-length') || 0) > 3_200_000) throw new AppError(413, 'Request is too large.');
@@ -35,9 +37,9 @@ function conditions(params: URLSearchParams, brand: string) {
   if (params.get('from') && params.get('to') && params.get('from')! > params.get('to')!) throw new AppError(400, 'Start date must be before end date.');
   return { sql: clauses.join(' AND '), values };
 }
-async function getBrands() {
+async function getBrands(draft = false) {
   return (await database().prepare(`SELECT b.*, (SELECT count(*) FROM products p WHERE p.brand_id=b.id) product_count,
-    (SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count FROM brands b ORDER BY b.id`).all()).results;
+    (SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count FROM brands b WHERE b.id=?`).bind(draft ? DRAFT_BRAND : 'lexar').all()).results.map(row => ({ ...row, id: 'lexar' }));
 }
 type ImportRecord = { id: string; product: string; title: string; sourceId: string | null; author: string; rating: number; text: string; date: string | null; hash: string; duplicate: boolean };
 async function prepareImport(csv: string, brand: string) {
@@ -50,7 +52,7 @@ async function prepareImport(csv: string, brand: string) {
   for (let i = 0; i < rows.length; i++) {
     try {
       const row = rows[i];
-      if (row.brand && row.brand.trim().toLowerCase() !== brand) throw new AppError(400, `This record belongs to ${row.brand}, not ${brand}. Import each brand separately.`);
+      if (row.brand && row.brand.trim().toLowerCase() !== (brand === DRAFT_BRAND ? 'lexar' : brand)) throw new AppError(400, `This record belongs to ${row.brand}, not Lexar. Import each brand separately.`);
       const product = row.product_id ? productId(row.product_id.trim()) : byHandle.get(row.product_handle?.trim())?.id;
       if (!product) throw new AppError(400, 'Product handle was not found. Sync the catalog or supply a Shopify product_id.');
       const match = byId.get(product);
@@ -78,7 +80,7 @@ async function prepareImport(csv: string, brand: string) {
 async function storefront(request: Request) {
   const url = new URL(request.url), db = database();
   const shop = url.searchParams.get('shop');
-  const brand = await db.prepare('SELECT id FROM brands WHERE domain=?').bind(shop || '').first<{ id: string }>();
+  const brand = await db.prepare("SELECT id FROM brands WHERE domain=? AND id='lexar'").bind(shop || '').first<{ id: string }>();
   if (!brand) throw new AppError(401, 'Unknown store.');
   const variables = env as unknown as Record<string, string | undefined>;
   const secret = variables[`SHOPIFY_PROXY_SECRET_${brand.id.toUpperCase()}`];
@@ -112,10 +114,27 @@ async function storefront(request: Request) {
 }
 async function route(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
-    const path = (await context.params).path.join('/');
-    if (path === 'shopify/proxy') return await storefront(request);
+    let path = (await context.params).path.join('/');
+    if (path === 'storefront-preview') {
+      if (request.method !== 'GET') throw new AppError(405, 'This preview endpoint is read-only.');
+      if (variables().REVIEW_DESK_DRAFT_PUBLIC !== '1') throw new AppError(503, 'Draft review connection is awaiting activation.');
+      const url = new URL(request.url), product = productId(url.searchParams.get('product_id'));
+      const origin = request.headers.get('origin');
+      const allowed = ['https://lexarcanada.ca', 'https://www.lexarcanada.ca', 'https://434ean-aa.myshopify.com'];
+      if (origin && !allowed.includes(origin)) throw new AppError(403, 'Store origin is not allowed.');
+      const db = database();
+      if (!await db.prepare('SELECT id FROM products WHERE brand_id=? AND id=?').bind(DRAFT_BRAND, product).first()) throw new AppError(404, 'Product not found in the draft catalog.');
+      const summary = await db.prepare("SELECT count(*) total,avg(rating) average FROM reviews WHERE brand_id=? AND product_id=? AND status='approved'").bind(DRAFT_BRAND, product).first();
+      const records = await db.prepare("SELECT author,rating,body,reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' ORDER BY received_at DESC,id DESC LIMIT 50").bind(DRAFT_BRAND, product).all();
+      return Response.json({ sampleData: true, themeId: '146981748787', ...summary, reviews: records.results }, { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': origin || allowed[0], 'Vary': 'Origin' } });
+    }
+    const draft = path.startsWith('draft/');
+    if (draft) path = path.slice(6);
+    if (!draft && path === 'shopify/proxy') return await storefront(request);
     const user = await getChatGPTUser();
     if (!user) throw new AppError(401, 'Sign in to your review workspace.');
+    const owner = variables().REVIEW_DESK_OWNER_ID;
+    if (owner && owner !== user.userId) throw new AppError(403, 'This workspace belongs to another account.');
     if (request.method !== 'GET') csrf(request);
     const db = database(), url = new URL(request.url), now = new Date().toISOString();
     let workspace = await db.prepare("SELECT owner_id FROM workspaces WHERE id='primary'").first<{ owner_id: string }>();
@@ -125,22 +144,25 @@ async function route(request: Request, context: { params: Promise<{ path: string
         workspace = await db.prepare("SELECT owner_id FROM workspaces WHERE id='primary'").first<{ owner_id: string }>();
       }
       if (workspace?.owner_id !== user.userId) throw new AppError(403, 'This workspace belongs to another account.');
-      await db.batch(BRAND_DEFAULTS.map(b => db.prepare('INSERT INTO brands(id,name,domain,website,created_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(b.id,b.name,b.domain,b.website,now)));
-      return json({ ready: true, brands: await getBrands() });
+      await db.batch(BRAND_DEFAULTS.map(b => db.prepare('INSERT INTO brands(id,name,domain,website,created_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(draft ? DRAFT_BRAND : b.id,draft ? 'Lexar draft testing' : b.name,b.domain,b.website,now)));
+      if (draft) await db.prepare('INSERT INTO products(brand_id,id,handle,title,image,updated_at) SELECT ?,id,handle,title,image,updated_at FROM products WHERE brand_id=? ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at').bind(DRAFT_BRAND,'lexar').run();
+      return json({ ready: true, brands: await getBrands(draft) });
     }
     if (path === 'me' && request.method === 'GET') {
       if (workspace && workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
-      return json({ ready: !!workspace, brands: workspace ? await getBrands() : [], user: { name: user.displayName, email: user.email }, storefrontActive: false });
+      const brands = workspace ? await getBrands(draft) : [];
+      return json({ ready: !!workspace && brands.length > 0, brands, user: { name: user.displayName, email: user.email }, storefrontActive: false, draftFeedEnabled: variables().REVIEW_DESK_DRAFT_PUBLIC === '1' });
     }
     if (!workspace) throw new AppError(409, 'Create your review workspace first.');
     if (workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
-    const brand = assertBrand(url.searchParams.get('brand'));
+    const selectedBrand = assertBrand(url.searchParams.get('brand'));
+    const brand = draft ? DRAFT_BRAND : selectedBrand;
     if (path === 'products' && request.method === 'GET') {
       const result = await db.prepare('SELECT id,title,handle,image FROM products WHERE brand_id=? ORDER BY title LIMIT 5000').bind(brand).all();
       return json({ products: result.results });
     }
     if (path === 'catalog/import' && request.method === 'POST') {
-      const data=await body(request), config=BRAND_DEFAULTS.find(b=>b.id===brand)!;
+      const data=await body(request), config=BRAND_DEFAULTS.find(b=>b.id===selectedBrand)!;
       if(data.sourceStore!==config.domain)throw new AppError(400,'The catalog must belong to the selected Shopify store.');
       const catalog=data.catalog as {products?:unknown[]}|undefined;
       if(!catalog||!Array.isArray(catalog.products)||!catalog.products.length||catalog.products.length>5000)throw new AppError(400,'Upload a Shopify product catalog JSON containing 1–5,000 products.');
@@ -156,10 +178,10 @@ async function route(request: Request, context: { params: Promise<{ path: string
       });
       for(let start=0;start<items.length;start+=50)await db.batch(items.slice(start,start+50).map(p=>db.prepare('INSERT INTO products(brand_id,id,handle,title,image,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at').bind(brand,p.id,p.handle,p.title,p.image,now)));
       await db.batch([db.prepare('UPDATE brands SET catalog_at=? WHERE id=?').bind(now,brand),db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'catalog_imported',`${items.length} products uploaded from ${config.domain}`,now)]);
-      return json({count:items.length,brands:await getBrands()});
+      return json({count:items.length,brands:await getBrands(draft)});
     }
     if (path === 'catalog/sync' && request.method === 'POST') {
-      const config = BRAND_DEFAULTS.find(b => b.id === brand)!;
+      const config = BRAND_DEFAULTS.find(b => b.id === selectedBrand)!;
       const all: { id: string; handle: string; title: string; image: string | null }[] = [];
       for (let page = 1; page <= 21; page++) {
         const response = await fetch(`${config.website}/products.json?limit=250&page=${page}`, { headers:{Accept:'application/json'}, signal: AbortSignal.timeout(20000) });
@@ -175,7 +197,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
         db.prepare('UPDATE brands SET catalog_at=? WHERE id=?').bind(now,brand),
         db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'catalog_synced',`${all.length} public products`,now),
       ]);
-      return json({ count: all.length, brands: await getBrands() });
+      return json({ count: all.length, brands: await getBrands(draft) });
     }
     if (path === 'reviews' && request.method === 'GET') {
       const filters = conditions(url.searchParams,brand);
@@ -206,13 +228,13 @@ async function route(request: Request, context: { params: Promise<{ path: string
     if ((path === 'imports/preview' || path === 'imports/apply') && request.method === 'POST') {
       const data = await body(request), csv = cleanText(data.csv,'CSV',3_000_000), prepared = await prepareImport(csv,brand);
       if (path === 'imports/preview') return json({ total:prepared.total,duplicates:prepared.duplicates,unlinked:prepared.unlinked,issues:prepared.issues,sampleData:prepared.sampleData,preview:prepared.records.slice(0,5) });
-      if (prepared.sampleData || /^lexar-demo-/i.test(String(data.filename || ''))) throw new AppError(400,'This file contains demo reviews. Open Demo walkthrough to import it; no real review records were changed.');
-      if (data.genuine !== true) throw new AppError(400,'Confirm the file contains genuine customer reviews. Placeholder reviews must not be imported.');
+      if (!draft && (prepared.sampleData || /^lexar-demo-/i.test(String(data.filename || '')))) throw new AppError(400,'This file contains demo reviews. Open Draft testing to import it; no real review records were changed.');
+      if (draft ? data.sampleAcknowledged !== true : data.genuine !== true) throw new AppError(400,draft ? 'Confirm these records are samples for the draft testing workspace.' : 'Confirm the file contains genuine customer reviews. Placeholder reviews must not be imported.');
       if (prepared.issues.length) throw new AppError(400,`Fix ${prepared.issues.length} invalid records before importing. No records were imported.`);
       const batchId = crypto.randomUUID(), filename = cleanText(data.filename || 'reviews.csv','Filename',200), fresh = prepared.records.filter(r=>!r.duplicate);
       if (!fresh.length) return json({ inserted:0,duplicates:prepared.duplicates,batchId:null });
       const statements = [db.prepare('INSERT INTO import_batches(id,brand_id,actor_id,filename,total,created_at) VALUES (?,?,?,?,?,?)').bind(batchId,brand,user.userId,filename,prepared.total,now),
-        ...fresh.map(r=>db.prepare("INSERT INTO reviews(id,brand_id,product_id,product_title,source_id,author,rating,body,status,source,reviewed_at,received_at,fingerprint,batch_id,version) VALUES (?,?,?,?,?,?,?,?,'pending','import',?,?,?,?,1) ON CONFLICT DO NOTHING").bind(r.id,brand,r.product,r.title,r.sourceId,r.author,r.rating,r.text,r.date,now,r.hash,batchId)),
+        ...fresh.map(r=>db.prepare("INSERT INTO reviews(id,brand_id,product_id,product_title,source_id,author,rating,body,status,source,reviewed_at,received_at,fingerprint,batch_id,version) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,1) ON CONFLICT DO NOTHING").bind(r.id,brand,r.product,r.title,r.sourceId,r.author,r.rating,r.text,draft ? 'draft_sample' : 'import',r.date,now,r.hash,batchId)),
         db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'reviews_imported',JSON.stringify({batchId,filename,records:fresh.length}),now)];
       const result = await db.batch(statements);
       const inserted = result.slice(1,-1).reduce((sum,r)=>sum+Number(r.meta.changes||0),0);
