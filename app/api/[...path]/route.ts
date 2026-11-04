@@ -21,9 +21,11 @@ function conditions(params: URLSearchParams, brand: string) {
   if (status && status !== 'all') { if (!STATUSES.includes(status as typeof STATUSES[number])) throw new AppError(400, 'Invalid review status.'); clauses.push('status = ?'); values.push(status); }
   if (product) { clauses.push('product_id = ?'); values.push(productId(product)); }
   if (search) {
-    const term = cleanText(search, 'Search', 200).replace(/[\\%_]/g, '\\$&');
-    clauses.push("(body LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\' OR product_title LIKE ? ESCAPE '\\')");
-    values.push(`%${term}%`, `%${term}%`, `%${term}%`);
+    const term = cleanText(search, 'Search', 200);
+    // Literal substring search avoids D1's short LIKE-pattern limit and treats
+    // percent/underscore characters as review text rather than wildcards.
+    clauses.push('(instr(lower(body),lower(?))>0 OR instr(lower(author),lower(?))>0 OR instr(lower(product_title),lower(?))>0)');
+    values.push(term, term, term);
   }
   if (rating) { if (!/^[1-5]$/.test(rating)) throw new AppError(400, 'Invalid rating.'); clauses.push('rating = ?'); values.push(Number(rating)); }
   for (const [key, operator] of [['from', '>='], ['to', '<=']] as const) {

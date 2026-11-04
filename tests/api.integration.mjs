@@ -31,6 +31,7 @@ result=await call('imports/apply?brand=lexar',{csv,filename:'integration-test.cs
 result=await call('imports/apply?brand=lexar',{csv,filename:'integration-test.csv',genuine:true});check('reimport does not duplicate reviews',result.result.inserted===0&&result.result.duplicates===261);
 result=await call('reviews?brand=lexar&q='+run+'&status=pending&page=1');assert.equal(result.response.status,200,JSON.stringify(result.result));check('inbox pagination returns 25 of 261 pending reviews',result.result.total===261&&result.result.reviews.length===25&&result.result.reviews.every(row=>row.status==='pending'));
 const review=result.result.reviews[0];
+result=await call('reviews?brand=lexar&q='+encodeURIComponent(rows[0][6]));check('long literal searches do not exceed the database pattern limit',result.response.status===200&&result.result.total===1);
 result=await call('reviews?brand=lexar&q='+run+'&page=11');check('last page is available',result.result.reviews.length===11);
 result=await call('reviews/moderate?brand=lexar',{id:review.id,version:review.version,status:'approved'});check('moderation succeeds for the expected version',result.response.status===200);
 result=await call('reviews/moderate?brand=lexar',{id:review.id,version:review.version,status:'rejected'});check('stale moderation is rejected',result.response.status===409);
