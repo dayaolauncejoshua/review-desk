@@ -123,18 +123,24 @@ async function route(request: Request, context: { params: Promise<{ path: string
       if (request.method !== 'GET') throw new AppError(405,'Published reviews are read-only.');
       if (variables().REVIEW_DESK_REVIEWS_PUBLIC !== '1') throw new AppError(503,'Review publishing is not enabled.');
       const url = new URL(request.url), domain = shopDomain(url.searchParams.get('shop')), db = database();
-      const store = await db.prepare('SELECT b.id,b.website FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string}>();
+      const store = await db.prepare('SELECT b.id,b.website,s.publishing_enabled FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string;publishing_enabled:number}>();
       if (!store) throw new AppError(404,'Store not registered.');
       const origin = request.headers.get('origin'), allowed = [new URL(store.website).origin,'https://'+domain];
       if (origin && !allowed.includes(origin)) throw new AppError(403,'Store origin is not allowed.');
       const responseHeaders = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':origin||allowed[0],'Vary':'Origin'};
       if (!url.searchParams.has('product_id')) {
+        if (!store.publishing_enabled) return Response.json({publishedReviews:true,enabled:false,shop:domain,products:[]},{headers:responseHeaders});
         const products = await db.prepare("SELECT p.id,p.title,p.handle,count(*) total FROM products p JOIN reviews r ON r.brand_id=p.brand_id AND r.product_id=p.id WHERE p.brand_id=? AND r.status='approved' AND r.source IN ('import','storefront') GROUP BY p.id,p.title,p.handle ORDER BY p.title").bind(store.id).all();
         return Response.json({publishedReviews:true,shop:domain,products:products.results},{headers:responseHeaders});
       }
       const product = productId(url.searchParams.get('product_id')), page = Number(url.searchParams.get('page')||'1');
       if (!Number.isInteger(page)||page<1||page>10000) throw new AppError(400,'Invalid page.');
       if (!await db.prepare('SELECT id FROM products WHERE brand_id=? AND id=?').bind(store.id,product).first()) throw new AppError(404,'Product not found in this store.');
+      if (origin) {
+        const now = new Date().toISOString(), cutoff = new Date(Date.now()-60000).toISOString();
+        await db.prepare('UPDATE registered_stores SET last_storefront_seen_at=?,last_storefront_product_id=? WHERE brand_id=? AND (last_storefront_seen_at IS NULL OR last_storefront_seen_at<?)').bind(now,product,store.id,cutoff).run();
+      }
+      if (!store.publishing_enabled) return Response.json({publishedReviews:true,enabled:false,shop:domain,productId:product,total:0,average:null,reviews:[],page,pageSize:25},{headers:responseHeaders});
       const summary = await db.prepare("SELECT count(*) total,avg(rating) average FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source IN ('import','storefront')").bind(store.id,product).first();
       const records = await db.prepare("SELECT author,rating,body,reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source IN ('import','storefront') ORDER BY received_at DESC,id DESC LIMIT 25 OFFSET ?").bind(store.id,product,(page-1)*25).all();
       return Response.json({publishedReviews:true,shop:domain,productId:product,...summary,reviews:records.results,page,pageSize:25},{headers:responseHeaders});
@@ -214,6 +220,30 @@ async function route(request: Request, context: { params: Promise<{ path: string
     const config = await db.prepare('SELECT b.id,b.name,b.domain,b.website FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE b.id=?').bind(selectedBrand).first<{id:string;name:string;domain:string;website:string}>();
     if (!config) throw new AppError(404,'This store is not registered in Review Desk.');
     const brand = draft ? DRAFT_BRAND : selectedBrand;
+    if (path.startsWith('connection')) {
+      if (draft) throw new AppError(400,'Manage store publishing in the main workspace.');
+      if (path === 'connection/publishing' && request.method === 'POST') {
+        const data = await body(request);
+        if (typeof data.enabled !== 'boolean') throw new AppError(400,'Choose whether publishing is enabled.');
+        await db.batch([
+          db.prepare('UPDATE registered_stores SET publishing_enabled=? WHERE brand_id=?').bind(data.enabled?1:0,brand),
+          db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,data.enabled?'publishing_enabled':'publishing_paused','Approved-review publishing changed from the dashboard',now),
+        ]);
+      } else if (path === 'connection/settings' && request.method === 'POST') {
+        const data = await body(request);
+        if (data.domain!==undefined||data.shop_domain!==undefined||data.id!==undefined) throw new AppError(400,'The Shopify store identifier cannot be reassigned. Add or select another store.');
+        const name=cleanText(data.name,'Store name',100),website=storeWebsite(data.website,config.domain);
+        await db.batch([
+          db.prepare('UPDATE brands SET name=?,website=? WHERE id=?').bind(name,website,brand),
+          ...(website!==config.website?[db.prepare('UPDATE registered_stores SET last_storefront_seen_at=NULL,last_storefront_product_id=NULL WHERE brand_id=?').bind(brand)]:[]),
+          db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'store_settings_updated',JSON.stringify({name,website}),now),
+        ]);
+      } else if (path!=='connection'||request.method!=='GET') throw new AppError(404,'Connection action not found.');
+      const state=await db.prepare('SELECT b.id,b.name,b.domain,b.website,s.publishing_enabled,s.last_storefront_seen_at,s.last_storefront_product_id FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE b.id=?').bind(brand).first();
+      const counts=await db.prepare("SELECT sum(status='approved') approved,sum(status='pending') pending,sum(status='approved' AND NOT EXISTS(SELECT 1 FROM products p WHERE p.brand_id=r.brand_id AND p.id=r.product_id)) unlinked_approved FROM reviews r WHERE brand_id=? AND source IN ('import','storefront')").bind(brand).first();
+      const products=await db.prepare("SELECT p.id,p.title,p.handle,count(r.id) approved FROM products p LEFT JOIN reviews r ON r.brand_id=p.brand_id AND r.product_id=p.id AND r.status='approved' AND r.source IN ('import','storefront') WHERE p.brand_id=? GROUP BY p.id,p.title,p.handle ORDER BY approved DESC,p.title LIMIT 5000").bind(brand).all();
+      return json({store:state,counts,products:products.results,serviceAvailable:variables().REVIEW_DESK_REVIEWS_PUBLIC==='1'});
+    }
     if (path === 'products' && request.method === 'GET') {
       const result = await db.prepare('SELECT id,title,handle,image FROM products WHERE brand_id=? ORDER BY title LIMIT 5000').bind(brand).all();
       return json({ products: result.results });

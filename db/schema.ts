@@ -14,6 +14,9 @@ export const products = sqliteTable('products', {
 export const registeredStores = sqliteTable('registered_stores', {
   brandId: text('brand_id').primaryKey().references(() => brands.id),
   shopDomain: text('shop_domain').notNull().unique(),
+  publishingEnabled: integer('publishing_enabled').notNull().default(0),
+  lastStorefrontSeenAt: text('last_storefront_seen_at'),
+  lastStorefrontProductId: text('last_storefront_product_id'),
   createdAt: text('created_at').notNull(),
 });
 export const importBatches = sqliteTable('import_batches', {

@@ -5,6 +5,7 @@ async function call(path,data,anonymous=false){const r=await fetch(base+'/api/'+
 function check(name,value){assert.ok(value,name);checks++;console.log('PASS '+name);}
 const login=await fetch(base+'/signin-with-chatgpt?return_to=/',{redirect:'manual'});cookie=login.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ');await call('bootstrap',{});
 const domain=`qa-published-${run}.myshopify.com`;let r=await call('stores',{name:'TEST Published '+run,domain});const store=r.result.id;assert.ok(store);
+await call('connection/publishing?brand='+store,{enabled:true});
 await call('catalog/import?brand='+store,{sourceStore:domain,catalog:{products:[{id:'99887766',handle:'test-published',title:'TEST Published Product'},{id:'99887767',handle:'test-other',title:'TEST Other Product'}]}});
 const head='brand,source_review_id,product_id,author,rating,body,reviewed_at\n';const rows=Array.from({length:27},(_,i)=>`${store},TEST-${run}-${i},99887766,TEST Author ${i},5,TEST publication fixture ${run} ${i},2026-01-02`);
 await call('imports/apply?brand='+store,{csv:head+rows.join('\n'),filename:'local-fixtures.csv',genuine:true});
@@ -19,5 +20,5 @@ r=await call(`storefront-reviews?shop=${domain}&product_id=99887767`,undefined,t
 r=await call('storefront-reviews?shop='+domain,undefined,true);check('public publication index includes only products with approved customer reviews',r.result.products.length===1&&r.result.products[0].id==='99887766');
 r=await call(`storefront-reviews?shop=${domain}&product_id=99887766`,{},true);check('public endpoint rejects writes',r.response.status===405);
 r=await feed('&page=0');check('invalid pagination is rejected',r.response.status===400);
-const review=first[0];await call('reviews/moderate?brand='+store,{id:review.id,version:2,status:'rejected'});r=await feed();check('rejection removes a previously approved record',r.result.total===26&&r.result.reviews.every(row=>!row.body.includes(review.body)));
+const review=first[0];const rejected=await call('reviews/moderate?brand='+store,{id:review.id,version:2,status:'rejected'});assert.equal(rejected.response.status,200);r=await feed();check('rejection removes a previously approved record',r.result.total===26&&r.result.reviews.every(row=>row.body!==review.body));
 console.log(`${checks} published-review checks passed.`);

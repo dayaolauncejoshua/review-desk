@@ -24,6 +24,14 @@ Registration is **not Shopify installation or proof of store ownership**. Each S
 
 ## Activation boundary
 
+### Dashboard publishing controls
+
+**Store connection → Review publishing** now manages per-store publishing, display name and public website. New stores start paused. Migration `0002_steady_agent_brand` preserves the previous publishing state for existing registrations by enabling them during migration. Publishing pauses hide only this store’s approved-review feed; records and moderation states are unchanged. Owner authorization, CSRF checks and scoped audit events protect changes. The permanent Shopify domain and generated identifier cannot be reassigned.
+
+The public product feed records the last allowed-origin storefront request, at most once per minute per store, including while publishing is paused. This is an observation, not a Shopify authorization check or proof of a particular live theme. The dashboard provides product check links, last-request status, approved/pending counts, unmatched-approved warnings and a one-time theme installation download. Changing the public website clears the previous storefront observation. Publishing and metadata edits require no code changes or redeployment.
+
+Theme installation remains a one-time Shopify admin operation when the theme does not already include the connected section. Automatic theme edits and customer submission collection still require separately authorized Shopify app access; the dashboard does not claim otherwise.
+
 ### Publishing approved customer reviews
 
 The read-only `/api/storefront-reviews` endpoint resolves a registered `.myshopify.com` domain to its store scope, and returns only approved records with source `import` or `storefront`. It excludes fictional, demo and draft records. `REVIEW_DESK_REVIEWS_PUBLIC=1` activates this endpoint. Its product response contains public author, rating, body and original date fields only, with 25-row pagination. Without `product_id`, it returns only the product metadata and counts that have approved customer reviews. Browser origins must match the registered storefront or Shopify domain. This feed does not grant Shopify account access or enable customer submissions.

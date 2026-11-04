@@ -15,6 +15,13 @@
       "when": 1793779182393,
       "tag": "0001_soft_onslaught",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1793802758730,
+      "tag": "0002_steady_agent_brand",
+      "breakpoints": true
     }
   ]
 }

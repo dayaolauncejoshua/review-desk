@@ -127,16 +127,16 @@ export default function UserManual({ navigate, downloadTemplate }: { navigate: (
       </section>
 
       <section id="connection" className="content-card manual-chapter">
-        <span className="manual-number">07 · STOREFRONT CONNECTION</span><h2>What “Not connected” means</h2>
-        <p>The private dashboard can import, moderate, and export reviews now. Public customer submission and product-page display require a separate, signed Shopify connection.</p>
-        <p>A developer needs to register/configure the Shopify app, provide a publicly reachable review endpoint, configure its proxy secret securely, and install the product review section. The normal storefront proxy path is <code>/apps/brand-reviews</code>.</p>
-        <p>The storefront section download is an installation file, not a connection by itself. The current private dashboard URL cannot serve anonymous customer requests through its sign-in gate.</p>
-        <div className="notice">Before activation: test a customer submission, confirm it stays Pending, approve it, and check that it appears only on the correct product. Replace the placeholder review section only as part of the agreed storefront rollout.</div>
+        <span className="manual-number">07 · STOREFRONT CONNECTION</span><h2>Control publishing from the dashboard</h2>
+        <ol className="manual-steps"><li>Select the correct <em>Active store</em>, then open <em>Store connection → Review publishing</em>.</li><li>Use <em>Enable publishing</em> or <em>Pause publishing</em>. These controls affect only this store and keep your records and approval decisions saved. Pausing returns the connected theme to its original review section.</li><li>Choose a product and click <em>Check storefront</em>. Open the product page, then return to the dashboard. The connection panel records requests from the storefront and refreshes automatically. A recorded request is not Shopify account authorization or proof that a specific theme is published.</li><li>If no request appears, expand <em>One-time theme setup</em>. Install the downloaded connected section in that store’s Shopify theme. A copied theme that already includes it selects the new registered store automatically.</li><li>Change the store’s display name or public website under <em>Store details</em>, then save. The Shopify identifier stays permanent. Use the store selector to work on another store.</li></ol>
+        <p>Approved customer reviews appear only on the matching store and product. Pending, rejected and fictional records are excluded from the customer-review feed. Product pages refresh within five seconds while visible. The original theme section remains the fallback when no approved reviews are published.</p>
+        <div className="notice">New customer submissions are separate from publishing imported reviews. Automatic theme installation and customer collection require separately authorized Shopify app access. The dashboard does not receive that access merely by registering a store.</div>
       </section>
 
       <section id="help" className="content-card manual-chapter">
         <span className="manual-number">08 · TROUBLESHOOTING</span><h2>Common questions</h2>
         {[
+          ['I approved a review. Why is it missing on the store?', 'Check Active store, publishing enabled, the matching product in the catalog, and a recent storefront request in Store connection. Install the connected section in the theme being viewed if no request is observed. Pending and fictional records do not enter the customer-review feed.'],
           ['Why is my inbox empty?', 'No genuine reviews have been imported or collected in this workspace yet. The app does not copy placeholder reviews from the theme.'],
           ['Why are some rows skipped as duplicates?', 'Review Desk checks source identifiers and review content within the same brand. Reimporting an existing record does not create another copy.'],
           ['Why can’t my product handle be found?', 'Sync or upload the selected store’s catalog first, check the handle spelling, or provide the Shopify product ID. Use the product ID, not a variant ID.'],
