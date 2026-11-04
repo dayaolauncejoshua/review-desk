@@ -24,6 +24,14 @@ Registration is **not Shopify installation or proof of store ownership**. Each S
 
 ## Activation boundary
 
+### Publishing approved customer reviews
+
+The read-only `/api/storefront-reviews` endpoint resolves a registered `.myshopify.com` domain to its store scope, and returns only approved records with source `import` or `storefront`. It excludes fictional, demo and draft records. `REVIEW_DESK_REVIEWS_PUBLIC=1` activates this endpoint. Its product response contains public author, rating, body and original date fields only, with 25-row pagination. Without `product_id`, it returns only the product metadata and counts that have approved customer reviews. Browser origins must match the registered storefront or Shopify domain. This feed does not grant Shopify account access or enable customer submissions.
+
+`public/shopify/connected-product-reviews.liquid` connects the existing product section while retaining its original markup as a fallback. The saved original section is visible for products without approved customer reviews. When approved records exist for the current store and product, the connected view replaces the fallback visually and polls every five seconds while visible. Previously loaded customer reviews remain visible during a transient feed failure. Returning the last published record to pending/rejected restores the fallback. The theme editor checkbox **Show approved Review Desk reviews** disables the connected view.
+
+This read-only publishing path does not require an app proxy or Shopify app installation; signed Shopify setup is still required for the separate customer-submission flow below. Imported approval alone cannot update a theme that has not installed the connected section.
+
 ### Main-workspace fictional previews
 
 Sample CSVs can now be confirmed in the main workspace as **fictional previews**. Detection selects the appropriate acknowledgment instead of disabling confirmation. The server stores them with source `fictional_preview`, starts them pending, and prefixes the body with an explicit fiction label when missing. A genuine-review confirmation cannot substitute for the fiction acknowledgment. All records in a mixed sample import are treated as fictional.

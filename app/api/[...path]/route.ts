@@ -119,6 +119,26 @@ async function storefront(request: Request) {
 async function route(request: Request, context: { params: Promise<{ path: string[] }> }) {
   try {
     let path = (await context.params).path.join('/');
+    if (path === 'storefront-reviews') {
+      if (request.method !== 'GET') throw new AppError(405,'Published reviews are read-only.');
+      if (variables().REVIEW_DESK_REVIEWS_PUBLIC !== '1') throw new AppError(503,'Review publishing is not enabled.');
+      const url = new URL(request.url), domain = shopDomain(url.searchParams.get('shop')), db = database();
+      const store = await db.prepare('SELECT b.id,b.website FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string}>();
+      if (!store) throw new AppError(404,'Store not registered.');
+      const origin = request.headers.get('origin'), allowed = [new URL(store.website).origin,'https://'+domain];
+      if (origin && !allowed.includes(origin)) throw new AppError(403,'Store origin is not allowed.');
+      const responseHeaders = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':origin||allowed[0],'Vary':'Origin'};
+      if (!url.searchParams.has('product_id')) {
+        const products = await db.prepare("SELECT p.id,p.title,p.handle,count(*) total FROM products p JOIN reviews r ON r.brand_id=p.brand_id AND r.product_id=p.id WHERE p.brand_id=? AND r.status='approved' AND r.source IN ('import','storefront') GROUP BY p.id,p.title,p.handle ORDER BY p.title").bind(store.id).all();
+        return Response.json({publishedReviews:true,shop:domain,products:products.results},{headers:responseHeaders});
+      }
+      const product = productId(url.searchParams.get('product_id')), page = Number(url.searchParams.get('page')||'1');
+      if (!Number.isInteger(page)||page<1||page>10000) throw new AppError(400,'Invalid page.');
+      if (!await db.prepare('SELECT id FROM products WHERE brand_id=? AND id=?').bind(store.id,product).first()) throw new AppError(404,'Product not found in this store.');
+      const summary = await db.prepare("SELECT count(*) total,avg(rating) average FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source IN ('import','storefront')").bind(store.id,product).first();
+      const records = await db.prepare("SELECT author,rating,body,reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source IN ('import','storefront') ORDER BY received_at DESC,id DESC LIMIT 25 OFFSET ?").bind(store.id,product,(page-1)*25).all();
+      return Response.json({publishedReviews:true,shop:domain,productId:product,...summary,reviews:records.results,page,pageSize:25},{headers:responseHeaders});
+    }
     if (path === 'fictional-preview') {
       if (request.method !== 'GET') throw new AppError(405,'This preview endpoint is read-only.');
       if (variables().REVIEW_DESK_DRAFT_PUBLIC !== '1') throw new AppError(503,'Preview feed is not enabled.');

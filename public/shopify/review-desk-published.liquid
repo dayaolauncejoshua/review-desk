@@ -1,0 +1,41 @@
+{% if product and section.settings.review_desk_enabled != false %}
+<section id="review-desk-published-{{ section.id }}" class="review-desk-published" hidden data-review-desk-published data-section-id="{{ section.id }}" data-product-id="{{ product.id }}" data-shop="{{ shop.permanent_domain | escape }}" data-feed="https://brand-review-desk.broadsunbird.chatgpt.site/api/storefront-reviews">
+  <header><h2>{{ section.settings.heading | default: 'Customer reviews' | escape }}</h2><p data-summary></p></header>
+  <p data-message role="status" aria-live="polite"></p>
+  <div data-reviews class="review-desk-published__grid"></div>
+  <nav aria-label="Review pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button><button type="button" data-refresh>Refresh</button></nav>
+</section>
+<style>
+.review-desk-published{max-width:1200px;margin:64px auto;padding:0 24px;color:inherit;font-family:inherit}.review-desk-published[hidden],[data-review-desk-legacy][hidden]{display:none!important}.review-desk-published h2{font:inherit;font-size:30px;font-weight:600;margin:0 0 12px}.review-desk-published header p{font-size:17px;margin:0 0 26px}.review-desk-published__grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.review-desk-published article{border:1px solid #dedede;border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:15px;min-width:0}.review-desk-published article p{font-size:16px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;flex:1}.review-desk-published__stars{color:#a87d26;letter-spacing:3px;font-size:20px}.review-desk-published footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:14px}.review-desk-published time{opacity:.65}.review-desk-published nav{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:14px;margin-top:28px;font-size:15px}.review-desk-published button{font:inherit;border:1px solid #ccc;background:transparent;color:inherit;border-radius:6px;padding:10px 16px;cursor:pointer}.review-desk-published button:disabled{opacity:.45;cursor:default}.review-desk-published [data-message]{font-size:14px;line-height:1.6}.review-desk-published [data-message]:empty{display:none}@media(max-width:900px){.review-desk-published__grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.review-desk-published{margin:36px auto;padding:0 16px}.review-desk-published__grid{grid-template-columns:1fr}.review-desk-published h2{font-size:26px}}
+</style>
+<script>
+(()=>{
+ const root=document.getElementById('review-desk-published-{{ section.id }}');if(!root||root.dataset.initialized)return;root.dataset.initialized='true';
+ const legacy=document.querySelector('[data-review-desk-legacy="{{ section.id }}"]'),list=root.querySelector('[data-reviews]'),summary=root.querySelector('[data-summary]'),message=root.querySelector('[data-message]'),previous=root.querySelector('[data-previous]'),next=root.querySelector('[data-next]'),refresh=root.querySelector('[data-refresh]'),pageLabel=root.querySelector('[data-page]');
+ let page=1,busy=false,timer,controller,version='',failures=0,stopped=false;
+ function element(tag,text,className){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;}
+ function fallback(){root.hidden=true;if(legacy)legacy.hidden=false;}
+ async function load(){
+  if(busy||stopped||!root.isConnected||document.hidden)return;busy=true;refresh.disabled=true;previous.disabled=true;next.disabled=true;
+  controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),12000);
+  try{
+   const response=await fetch(root.dataset.feed+'?shop='+encodeURIComponent(root.dataset.shop)+'&product_id='+encodeURIComponent(root.dataset.productId)+'&page='+page,{credentials:'omit',cache:'no-store',signal:controller.signal});
+   if(!response.ok)throw Error();const data=await response.json();
+   if(data.publishedReviews!==true||data.shop!==root.dataset.shop||String(data.productId)!==root.dataset.productId||!Array.isArray(data.reviews))throw Error();
+   const pages=Math.max(1,Math.ceil(Number(data.total)/Number(data.pageSize)));if(page>pages){page=pages;version='';return;}
+   if(!Number(data.total)){fallback();version='';return;}
+   const content=JSON.stringify(data);if(content!==version){const fragment=document.createDocumentFragment();
+    data.reviews.forEach(review=>{const rating=Number(review.rating);if(!Number.isInteger(rating)||rating<1||rating>5)return;const card=element('article'),stars=element('div','★'.repeat(rating)+'☆'.repeat(5-rating),'review-desk-published__stars');stars.setAttribute('aria-label',rating+' out of 5 stars');const footer=element('footer');footer.append(element('strong',review.author));if(review.reviewed_at){const date=new Date(review.reviewed_at);if(Number.isFinite(date.getTime())){const time=element('time',new Intl.DateTimeFormat(document.documentElement.lang||'en',{dateStyle:'medium',...(/^\d{4}-\d{2}-\d{2}$/.test(review.reviewed_at)?{timeZone:'UTC'}:{})}).format(date));time.dateTime=review.reviewed_at;footer.append(time);}}card.append(stars,element('p',review.body),footer);fragment.append(card);});
+    list.replaceChildren(fragment);version=content;summary.textContent=data.total+' review'+(data.total===1?'':'s')+' · '+Number(data.average).toFixed(1)+' / 5';pageLabel.textContent='Page '+page+' of '+pages;
+   }
+   root.hidden=false;if(legacy)legacy.hidden=true;previous.disabled=page<=1;next.disabled=page>=pages;message.textContent='';failures=0;
+  }catch{failures++;if(!root.hidden)message.textContent='Could not refresh reviews. Showing the last available reviews.';}
+  finally{clearTimeout(timeout);busy=false;refresh.disabled=false;clearTimeout(timer);if(!stopped&&root.isConnected)timer=setTimeout(load,Math.min(30000,5000*Math.max(1,failures)));}
+ }
+ previous.addEventListener('click',()=>{if(!busy&&page>1){page--;clearTimeout(timer);load();}});next.addEventListener('click',()=>{if(!busy&&!next.disabled){page++;clearTimeout(timer);load();}});refresh.addEventListener('click',()=>{clearTimeout(timer);load();});
+ const visible=()=>{clearTimeout(timer);if(!document.hidden)load();};document.addEventListener('visibilitychange',visible);
+ const cleanup=()=>{stopped=true;clearTimeout(timer);controller?.abort();document.removeEventListener('visibilitychange',visible);};
+ document.addEventListener('shopify:section:unload',event=>{if(event.target.contains(root))cleanup();});window.addEventListener('pagehide',cleanup);window.addEventListener('pageshow',event=>{if(event.persisted){stopped=false;document.addEventListener('visibilitychange',visible);load();}});load();
+})();
+</script>
+{% endif %}
