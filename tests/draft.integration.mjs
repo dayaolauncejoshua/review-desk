@@ -37,6 +37,6 @@ r=await call('storefront-preview?product_id=7931597357107',undefined,true,{Origi
 r=await call('storefront-preview?product_id=7931597357107',{body:'attempted write'},true);check('public feed cannot create or moderate reviews',r.response.status===405);
 r=await call('storefront-preview?product_id=not-a-product',undefined,true);check('invalid product IDs are denied',r.response.status===400);
 r=await call('imports/apply?brand=lexar',{csv,filename:'samples.csv',genuine:true});check('real workspace still rejects synthetic samples',r.response.status===400);
-r=await call('me');check('main workspace exposes only real brand',r.result.brands.length===1&&r.result.brands[0].name==='Lexar');
+r=await call('me');check('main workspace exposes registered stores without the sample workspace',r.result.brands.some(x=>x.id==='lexar')&&r.result.brands.every(x=>x.id!=='lexar-draft'));
 const template=readFileSync(new URL('../public/shopify/lexar-draft-reviews.liquid',import.meta.url),'utf8');check('theme guard requires exact unpublished draft',template.includes("theme.id == 146981748787 and theme.role == 'unpublished'"));check('theme renders review text as textContent',template.includes('node.textContent=text'));
 console.log(`${checks} draft integration checks passed.`);

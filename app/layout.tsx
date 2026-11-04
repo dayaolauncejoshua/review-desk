@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Review Desk · Brand review management",
-  description: "Manage genuine customer reviews, moderate submissions, and export complete brand-specific records.",
+  description: "Manage customer reviews across Shopify stores, moderate submissions, and export each store’s complete records.",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",

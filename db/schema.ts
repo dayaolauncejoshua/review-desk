@@ -11,6 +11,11 @@ export const products = sqliteTable('products', {
   brandId: text('brand_id').notNull().references(() => brands.id), id: text('id').notNull(),
   handle: text('handle').notNull(), title: text('title').notNull(), image: text('image'), updatedAt: text('updated_at').notNull(),
 }, t => [primaryKey({ columns: [t.brandId, t.id] }), uniqueIndex('product_brand_handle').on(t.brandId, t.handle)]);
+export const registeredStores = sqliteTable('registered_stores', {
+  brandId: text('brand_id').primaryKey().references(() => brands.id),
+  shopDomain: text('shop_domain').notNull().unique(),
+  createdAt: text('created_at').notNull(),
+});
 export const importBatches = sqliteTable('import_batches', {
   id: text('id').primaryKey(), brandId: text('brand_id').notNull().references(() => brands.id),
   actorId: text('actor_id').notNull(), filename: text('filename').notNull(), total: integer('total').notNull(),

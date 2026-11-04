@@ -15,7 +15,7 @@ const login = await fetch(base + '/signin-with-chatgpt?return_to=/', { redirect:
 cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
 check('local test sign-in issues a session', !!cookie);
 result = await call('bootstrap', {});assert.equal(result.response.status, 200, JSON.stringify(result.result));
-check('Lexar-only workspace is initialized', result.result.brands.length === 1 && result.result.brands[0].id === 'lexar');
+check('registered stores include the preserved Lexar workspace', result.result.brands.some(b=>b.id==='lexar') && result.result.brands.every(b=>b.id!=='lexar-draft'));
 result = await call('bootstrap', {}, { headers: { Origin: 'https://untrusted.example' } });check('cross-origin writes are rejected', result.response.status === 403);
 result = await call('reviews?brand=oldpc');check('out-of-scope brand is rejected', result.response.status === 400);
 const columns = ['brand','source_review_id','product_id','product_title','author','rating','body','reviewed_at'];

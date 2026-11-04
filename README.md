@@ -1,6 +1,14 @@
 ﻿# Lexar Review Desk
 
-Private review administration with durable Cloudflare D1 storage. Lexar is the only enabled brand. OLDPC is deferred.
+Owner-authorized review administration with durable Cloudflare D1 storage and a registry for multiple independent Shopify stores. The existing Lexar records and separate Lexar draft testing workspace are preserved.
+
+## Managing stores
+
+Use **Active store** above the page to select a store. **Add store** registers its display name, permanent `.myshopify.com` domain, and optional public website. Each store receives an immutable generated identifier, shown in Store connection. Duplicate domains are rejected, including concurrent registrations. Registration does not request or store Shopify credentials. Catalogs, imports, review source IDs, moderation, audit events and exports are scoped to the selected registered store. CSVs can leave `brand` empty to use the active store, or specify its exact identifier. Never reuse Lexar’s identifier for another store.
+
+Selection survives refresh through the `store` URL parameter and a browser preference containing only the selected identifier. Switching clears filters, open reviews and unsubmitted CSV state; in-flight imports, moderation and catalog updates disable switching. All records remain server-side. Forty local store fixtures and identical product IDs in two stores are covered by integration checks.
+
+Registration is **not Shopify installation or proof of store ownership**. Each Shopify admin must authorize its own app installation. The signed proxy resolves the registered Shopify domain to its immutable store identifier and requires that store’s server-side proxy secret (`SHOPIFY_PROXY_SECRET_<UPPERCASE_ID_WITH_UNDERSCORES>`). Registration does not provision credentials, OAuth, staff access, webhooks, or production storefront installation. Customer collection remains labelled Not connected. The connected sample preview is still restricted to Lexar’s existing test theme.
 
 ## What is implemented
 

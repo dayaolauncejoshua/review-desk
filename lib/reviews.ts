@@ -10,8 +10,23 @@ export type ReviewRow = {
 };
 export class AppError extends Error { constructor(public status: number, message: string) { super(message); } }
 export function assertBrand(value: unknown): string {
-  if (typeof value !== 'string' || !BRAND_DEFAULTS.some(b => b.id === value)) throw new AppError(400, 'Choose a valid brand.');
+  if (typeof value !== 'string' || !/^(?:lexar|store-[a-f0-9]{32})$/.test(value)) throw new AppError(400, 'Choose a registered store.');
   return value;
+}
+export function shopDomain(value: unknown): string {
+  const raw = cleanText(value, 'Shopify domain', 255).toLowerCase();
+  let url: URL;
+  try { url = new URL(raw.includes('://') ? raw : 'https://' + raw); } catch { throw new AppError(400, 'Enter the store’s permanent .myshopify.com address.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.pathname !== '/' || url.search || url.hash || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/.test(url.hostname)) throw new AppError(400, 'Enter only the store’s permanent .myshopify.com address, for example store-name.myshopify.com.');
+  return url.hostname;
+}
+export function storeWebsite(value: unknown, domain: string): string {
+  if (value === undefined || value === null || value === '') return 'https://' + domain;
+  const raw = cleanText(value, 'Store website', 255);
+  let url: URL;
+  try { url = new URL(raw.includes('://') ? raw : 'https://' + raw); } catch { throw new AppError(400, 'Enter a valid HTTPS store website.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.pathname !== '/' || url.search || url.hash || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/i.test(url.hostname) || /\.(?:localhost|local|internal|invalid|test)$/i.test(url.hostname)) throw new AppError(400, 'Enter only the HTTPS public store domain.');
+  return url.origin;
 }
 export function cleanText(value: unknown, label: string, max: number, min = 1): string {
   if (typeof value !== 'string') throw new AppError(400, `${label} is required.`);

@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '../../chatgpt-auth';
-import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, validProxySignature, type ReviewRow } from '@/lib/reviews';
+import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, validProxySignature, type ReviewRow } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -38,8 +38,12 @@ function conditions(params: URLSearchParams, brand: string) {
   return { sql: clauses.join(' AND '), values };
 }
 async function getBrands(draft = false) {
-  return (await database().prepare(`SELECT b.*, (SELECT count(*) FROM products p WHERE p.brand_id=b.id) product_count,
+  if (draft) return (await database().prepare(`SELECT b.*, (SELECT count(*) FROM products p WHERE p.brand_id=b.id) product_count,
     (SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count FROM brands b WHERE b.id=?`).bind(draft ? DRAFT_BRAND : 'lexar').all()).results.map(row => ({ ...row, id: 'lexar' }));
+  return (await database().prepare(`SELECT b.*, 'registered' connection_status,
+    (SELECT count(*) FROM products p WHERE p.brand_id=b.id) product_count,
+    (SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count
+    FROM brands b JOIN registered_stores s ON s.brand_id=b.id ORDER BY b.created_at,b.id`).all()).results;
 }
 type ImportRecord = { id: string; product: string; title: string; sourceId: string | null; author: string; rating: number; text: string; date: string | null; hash: string; duplicate: boolean };
 async function prepareImport(csv: string, brand: string) {
@@ -52,7 +56,7 @@ async function prepareImport(csv: string, brand: string) {
   for (let i = 0; i < rows.length; i++) {
     try {
       const row = rows[i];
-      if (row.brand && row.brand.trim().toLowerCase() !== (brand === DRAFT_BRAND ? 'lexar' : brand)) throw new AppError(400, `This record belongs to ${row.brand}, not Lexar. Import each brand separately.`);
+      if (row.brand && row.brand.trim().toLowerCase() !== (brand === DRAFT_BRAND ? 'lexar' : brand)) throw new AppError(400, 'This record belongs to a different store. Use the selected store identifier or leave the brand column empty.');
       const product = row.product_id ? productId(row.product_id.trim()) : byHandle.get(row.product_handle?.trim())?.id;
       if (!product) throw new AppError(400, 'Product handle was not found. Sync the catalog or supply a Shopify product_id.');
       const match = byId.get(product);
@@ -80,10 +84,10 @@ async function prepareImport(csv: string, brand: string) {
 async function storefront(request: Request) {
   const url = new URL(request.url), db = database();
   const shop = url.searchParams.get('shop');
-  const brand = await db.prepare("SELECT id FROM brands WHERE domain=? AND id='lexar'").bind(shop || '').first<{ id: string }>();
+  const brand = await db.prepare('SELECT brand_id id FROM registered_stores WHERE shop_domain=?').bind(shop || '').first<{ id: string }>();
   if (!brand) throw new AppError(401, 'Unknown store.');
   const variables = env as unknown as Record<string, string | undefined>;
-  const secret = variables[`SHOPIFY_PROXY_SECRET_${brand.id.toUpperCase()}`];
+  const secret = variables[`SHOPIFY_PROXY_SECRET_${brand.id.replaceAll('-', '_').toUpperCase()}`];
   if (!secret || !await validProxySignature(url.searchParams, secret)) throw new AppError(401, 'Shopify proxy verification failed.');
   const product = productId(url.searchParams.get('product_id'));
   if (!await db.prepare('SELECT id FROM products WHERE brand_id=? AND id=?').bind(brand.id, product).first()) throw new AppError(404, 'Product not found in this store.');
@@ -145,6 +149,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
       }
       if (workspace?.owner_id !== user.userId) throw new AppError(403, 'This workspace belongs to another account.');
       await db.batch(BRAND_DEFAULTS.map(b => db.prepare('INSERT INTO brands(id,name,domain,website,created_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(draft ? DRAFT_BRAND : b.id,draft ? 'Lexar draft testing' : b.name,b.domain,b.website,now)));
+      if (!draft) await db.prepare("INSERT INTO registered_stores(brand_id,shop_domain,created_at) SELECT id,domain,created_at FROM brands WHERE id='lexar' ON CONFLICT DO NOTHING").run();
       if (draft) await db.prepare('INSERT INTO products(brand_id,id,handle,title,image,updated_at) SELECT ?,id,handle,title,image,updated_at FROM products WHERE brand_id=? ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at').bind(DRAFT_BRAND,'lexar').run();
       return json({ ready: true, brands: await getBrands(draft) });
     }
@@ -155,14 +160,33 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     if (!workspace) throw new AppError(409, 'Create your review workspace first.');
     if (workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
+    if (!draft && path === 'stores' && request.method === 'POST') {
+      const data = await body(request), name = cleanText(data.name,'Store name',100), domain = shopDomain(data.domain), website = storeWebsite(data.website,domain);
+      if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu.');
+      const id = 'store-' + crypto.randomUUID().replaceAll('-','');
+      try {
+        await db.batch([
+          db.prepare('INSERT INTO brands(id,name,domain,website,created_at) VALUES (?,?,?,?,?)').bind(id,name,domain,website,now),
+          db.prepare('INSERT INTO registered_stores(brand_id,shop_domain,created_at) VALUES (?,?,?)').bind(id,domain,now),
+          db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),id,user.userId,'store_registered',domain,now),
+        ]);
+      } catch (error) {
+        if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu.');
+        throw error;
+      }
+      return json({ id, brands: await getBrands() },201);
+    }
     const selectedBrand = assertBrand(url.searchParams.get('brand'));
+    if (draft && selectedBrand !== 'lexar') throw new AppError(400,'The connected draft test belongs to Lexar. Choose a store in the main workspace to manage genuine reviews.');
+    const config = await db.prepare('SELECT b.id,b.name,b.domain,b.website FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE b.id=?').bind(selectedBrand).first<{id:string;name:string;domain:string;website:string}>();
+    if (!config) throw new AppError(404,'This store is not registered in Review Desk.');
     const brand = draft ? DRAFT_BRAND : selectedBrand;
     if (path === 'products' && request.method === 'GET') {
       const result = await db.prepare('SELECT id,title,handle,image FROM products WHERE brand_id=? ORDER BY title LIMIT 5000').bind(brand).all();
       return json({ products: result.results });
     }
     if (path === 'catalog/import' && request.method === 'POST') {
-      const data=await body(request), config=BRAND_DEFAULTS.find(b=>b.id===selectedBrand)!;
+      const data=await body(request);
       if(data.sourceStore!==config.domain)throw new AppError(400,'The catalog must belong to the selected Shopify store.');
       const catalog=data.catalog as {products?:unknown[]}|undefined;
       if(!catalog||!Array.isArray(catalog.products)||!catalog.products.length||catalog.products.length>5000)throw new AppError(400,'Upload a Shopify product catalog JSON containing 1–5,000 products.');
@@ -181,10 +205,9 @@ async function route(request: Request, context: { params: Promise<{ path: string
       return json({count:items.length,brands:await getBrands(draft)});
     }
     if (path === 'catalog/sync' && request.method === 'POST') {
-      const config = BRAND_DEFAULTS.find(b => b.id === selectedBrand)!;
       const all: { id: string; handle: string; title: string; image: string | null }[] = [];
       for (let page = 1; page <= 21; page++) {
-        const response = await fetch(`${config.website}/products.json?limit=250&page=${page}`, { headers:{Accept:'application/json'}, signal: AbortSignal.timeout(20000) });
+        const response = await fetch(`https://${config.domain}/products.json?limit=250&page=${page}`, { headers:{Accept:'application/json'}, signal: AbortSignal.timeout(20000), redirect:'error' });
         if (!response.ok) throw new AppError(502, `Shopify catalog returned ${response.status}. Your reviews have not been changed.`);
         const payload = await response.json() as { products?: { id: number; handle: string; title: string; images?: { src: string }[] }[] };
         if (!Array.isArray(payload.products)) throw new AppError(502, 'The storefront did not return a product catalog.');
