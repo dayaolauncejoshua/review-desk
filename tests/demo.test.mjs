@@ -11,6 +11,15 @@ globalThis.fetch = async () => { requests++; throw Error('Demo must never send a
 const csv = readFileSync('public/demo/lexar-demo-reviews.csv', 'utf8');
 beforeEach(() => { memory.clear(); requests = 0; });
 
+test('demo date corrections preserve status and log old values without network requests',async()=>{
+ const row=(await demoApi('reviews?brand=lexar')).reviews[0];
+ await assert.rejects(demoApi('reviews/bulk?brand=lexar',{action:'date',items:[{id:row.id,version:row.version}],reviewedAt:'2026-02-30'}));
+ const result=await demoApi('reviews/bulk?brand=lexar',{action:'date',items:[{id:row.id,version:row.version}],reviewedAt:'2026-01-01'});assert.equal(result.changed,1);
+ const edited=(await demoApi('reviews?brand=lexar')).reviews.find(r=>r.id===row.id);assert.equal(edited.reviewed_at,'2026-01-01');assert.equal(edited.status,row.status);assert.equal(edited.body,row.body);
+ const stale=await demoApi('reviews/bulk?brand=lexar',{action:'date',items:[{id:row.id,version:row.version}],reviewedAt:null});assert.equal(stale.conflicts,1);
+ await demoApi('reviews/bulk?brand=lexar',{action:'date',items:[{id:edited.id,version:edited.version}],reviewedAt:null});const audit=(await demoApi('audit?brand=lexar')).events;assert.equal(audit[0].action,'review_date_changed');assert.match(audit[0].detail,/2026-01-01.*Not supplied/);assert.equal(requests,0);
+});
+
 test('demo bulk moderation and confirmed deletion stay browser-local',async()=>{
  const plan=await demoApi('reviews/bulk-preview?brand=lexar',{mode:'matching'});assert.equal(plan.total,30);
  const result=await demoApi('reviews/bulk?brand=lexar',{action:'approved',items:plan.items});assert.equal(result.changed+result.unchanged,30);

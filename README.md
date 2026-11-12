@@ -96,3 +96,5 @@ Run `npm run dev -- --hostname 127.0.0.1 --port 5173`. Local sign-in is availabl
 Run `node tests/api.integration.mjs` against that local server. Tests refuse non-loopback URLs and create clearly labelled local fixture records. Runtime database files and environment files are ignored and are not published.
 
 Hosting identity and D1 bindings are in `.openai/hosting.json`. Hosted migrations are applied by the Sites deployment workflow. Never replay or edit applied migrations.
+
+Review dates can be corrected individually in review details or through **Edit date** in the bulk toolbar (selected/page/all matching, up to 5,000 records). Set one YYYY-MM-DD date or clear it. Each change increments the record version and logs previous/new dates in scoped activity; status, content, received date and import fingerprint stay unchanged. Exports, date filters, and approved public feeds use the corrected date. No production dates are changed by deploying this feature.

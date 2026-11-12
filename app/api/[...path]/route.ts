@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '../../chatgpt-auth';
-import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, validProxySignature, reviewPicks, type ReviewPick, type ReviewRow } from '@/lib/reviews';
+import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, editedReviewDate, validProxySignature, reviewPicks, type ReviewPick, type ReviewRow } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -316,14 +316,15 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     if (path === 'reviews/bulk' && request.method === 'POST') {
       const data=await body(request),items=reviewPicks(data.items),action=String(data.action);
-      if(action!=='delete'&&!STATUSES.includes(action as typeof STATUSES[number]))throw new AppError(400,'Invalid bulk action.');
+      if(action!=='delete'&&action!=='date'&&!STATUSES.includes(action as typeof STATUSES[number]))throw new AppError(400,'Invalid bulk action.');
+      const newDate=action==='date'?editedReviewDate(data.reviewedAt):null;
       if(action==='delete'&&data.confirmDelete!==true)throw new AppError(400,'Confirm permanent deletion before deleting reviews.');
-      const current=new Map<string,{id:string;version:number;status:string}>();
-      for(let start=0;start<items.length;start+=40){const group=items.slice(start,start+40),rows=await db.prepare(`SELECT id,version,status FROM reviews WHERE brand_id=? AND id IN (${group.map(()=>'?').join(',')})`).bind(brand,...group.map(r=>r.id)).all<{id:string;version:number;status:string}>();for(const row of rows.results)current.set(row.id,row);}
+      const current=new Map<string,{id:string;version:number;status:string;reviewed_at:string|null}>();
+      for(let start=0;start<items.length;start+=40){const group=items.slice(start,start+40),rows=await db.prepare(`SELECT id,version,status,reviewed_at FROM reviews WHERE brand_id=? AND id IN (${group.map(()=>'?').join(',')})`).bind(brand,...group.map(r=>r.id)).all<{id:string;version:number;status:string;reviewed_at:string|null}>();for(const row of rows.results)current.set(row.id,row);}
       let unchanged=0,missing=0,conflicts=0;const statements=[];
-      for(const item of items){const row=current.get(item.id);if(!row){missing++;continue;}if(row.version!==item.version){conflicts++;continue;}if(action!=='delete'&&row.status===action){unchanged++;continue;}
-        statements.push(action==='delete'?db.prepare('DELETE FROM reviews WHERE id=? AND brand_id=? AND version=?').bind(item.id,brand,item.version):db.prepare('UPDATE reviews SET status=?,version=version+1 WHERE id=? AND brand_id=? AND version=?').bind(action,item.id,brand,item.version));
-        statements.push(db.prepare('INSERT INTO audit_events(id,brand_id,review_id,actor_id,action,from_status,to_status,detail,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),brand,item.id,user.userId,action==='delete'?'review_deleted':'status_changed',row.status,action==='delete'?null:action,'Bulk action from dashboard',now));
+      for(const item of items){const row=current.get(item.id);if(!row){missing++;continue;}if(row.version!==item.version){conflicts++;continue;}if(action==='date'?row.reviewed_at===newDate:action!=='delete'&&row.status===action){unchanged++;continue;}
+        statements.push(action==='date'?db.prepare('UPDATE reviews SET reviewed_at=?,version=version+1 WHERE id=? AND brand_id=? AND version=?').bind(newDate,item.id,brand,item.version):action==='delete'?db.prepare('DELETE FROM reviews WHERE id=? AND brand_id=? AND version=?').bind(item.id,brand,item.version):db.prepare('UPDATE reviews SET status=?,version=version+1 WHERE id=? AND brand_id=? AND version=?').bind(action,item.id,brand,item.version));
+        statements.push(db.prepare('INSERT INTO audit_events(id,brand_id,review_id,actor_id,action,from_status,to_status,detail,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),brand,item.id,user.userId,action==='date'?'review_date_changed':action==='delete'?'review_deleted':'status_changed',action==='date'?null:row.status,action==='date'||action==='delete'?null:action,action==='date'?`Review date: ${row.reviewed_at||'Not supplied'} → ${newDate||'Not supplied'}`:'Bulk action from dashboard',now));
       }
       const result=statements.length?await db.batch(statements):[];let changed=0;for(let i=0;i<result.length;i+=2){if(result[i].meta.changes)changed++;else conflicts++;}
       return json({changed,unchanged,missing,conflicts,processed:items.length});

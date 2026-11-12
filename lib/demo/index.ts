@@ -1,5 +1,5 @@
 import seed from './data.json';
-import { AppError, BRAND_DEFAULTS, STATUSES, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, reviewPicks, type ReviewRow, type ReviewStatus } from '../reviews';
+import { AppError, BRAND_DEFAULTS, STATUSES, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, editedReviewDate, reviewPicks, type ReviewRow, type ReviewStatus } from '../reviews';
 
 const STORAGE_KEY = 'lexar-review-desk:demo:v1';
 type Product = { id: string; handle: string; title: string; image: string | null };
@@ -115,8 +115,9 @@ export async function demoApi<T>(path: string, data?: unknown, signal?: AbortSig
     const rows=selection.flatMap(item=>state.reviews.find(row=>row.id===item.id)||[]),items=selection.filter(item=>rows.some(row=>row.id===item.id));
     result={items,total:items.length,missing:selection.length-items.length,stale:items.filter(item=>rows.find(row=>row.id===item.id)!.version!==item.version).length,fictional:rows.length,approved:rows.filter(row=>row.status==='approved').length};
   } else if(route==='reviews/bulk'){
-    const items=reviewPicks(input.items),action=String(input.action);if(action!=='delete'&&!STATUSES.includes(action as ReviewStatus))throw new AppError(400,'Invalid bulk action.');if(action==='delete'&&input.confirmDelete!==true)throw new AppError(400,'Confirm permanent deletion.');
-    let changed=0,unchanged=0,missing=0,conflicts=0;for(const item of items){const row=state.reviews.find(row=>row.id===item.id);if(!row){missing++;continue;}if(row.version!==item.version){conflicts++;continue;}if(action!=='delete'&&row.status===action){unchanged++;continue;}state.events.unshift({id:crypto.randomUUID(),action:action==='delete'?'review_deleted':'status_changed',review_id:row.id,from_status:row.status,...(action==='delete'?{}:{to_status:action}),detail:'Bulk action in demo',created_at:new Date().toISOString()});if(action==='delete')state.reviews=state.reviews.filter(record=>record.id!==row.id);else{row.status=action as ReviewStatus;row.version++;}changed++;}save(state);result={changed,unchanged,missing,conflicts,processed:items.length};
+    const items=reviewPicks(input.items),action=String(input.action);if(action!=='delete'&&action!=='date'&&!STATUSES.includes(action as ReviewStatus))throw new AppError(400,'Invalid bulk action.');if(action==='delete'&&input.confirmDelete!==true)throw new AppError(400,'Confirm permanent deletion.');
+    const newDate=action==='date'?editedReviewDate(input.reviewedAt):null;
+    let changed=0,unchanged=0,missing=0,conflicts=0;for(const item of items){const row=state.reviews.find(row=>row.id===item.id);if(!row){missing++;continue;}if(row.version!==item.version){conflicts++;continue;}if(action==='date'?row.reviewed_at===newDate:action!=='delete'&&row.status===action){unchanged++;continue;}state.events.unshift({id:crypto.randomUUID(),action:action==='date'?'review_date_changed':action==='delete'?'review_deleted':'status_changed',review_id:row.id,...(action==='date'?{}:{from_status:row.status}),...(action==='delete'||action==='date'?{}:{to_status:action}),detail:action==='date'?`Review date: ${row.reviewed_at||'Not supplied'} → ${newDate||'Not supplied'}`:'Bulk action in demo',created_at:new Date().toISOString()});if(action==='delete')state.reviews=state.reviews.filter(record=>record.id!==row.id);else{if(action==='date')row.reviewed_at=newDate;else row.status=action as ReviewStatus;row.version++;}changed++;}save(state);result={changed,unchanged,missing,conflicts,processed:items.length};
   } else if (route === 'reviews/moderate') {
     const row = state.reviews.find(row => row.id === input.id);
     if (!row) throw new AppError(404, 'Review not found in this demo.');

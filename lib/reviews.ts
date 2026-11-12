@@ -4,7 +4,7 @@ export const BRAND_DEFAULTS = [
 export const STATUSES = ['pending', 'approved', 'rejected', 'archived'] as const;
 export type ReviewStatus = typeof STATUSES[number];
 export type ReviewPick = {id:string;version:number};
-export type BulkAction = ReviewStatus|'delete';
+export type BulkAction = ReviewStatus|'delete'|'date';
 export type BulkPlan = {items:ReviewPick[];total:number;missing:number;stale:number;fictional:number;approved:number};
 export function reviewPicks(value:unknown,max=100):ReviewPick[]{
   if(!Array.isArray(value)||!value.length||value.length>max)throw new AppError(400,`Select between 1 and ${max} reviews.`);
@@ -54,6 +54,11 @@ export function reviewDate(value: string): string | null {
   if (!Number.isFinite(date.getTime()) || !Number.isFinite(calendar.getTime()) || calendar.toISOString().slice(0,10) !== value.slice(0,10)) throw new AppError(400, 'Review date is invalid.');
   if (date.getTime() > Date.now() + 86400000) throw new AppError(400, 'Review date cannot be in the future.');
   return value.length === 10 ? value : date.toISOString();
+}
+export function editedReviewDate(value: unknown): string | null {
+  if(value===null || value==='')return null;
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))throw new AppError(400,'Choose a review date in YYYY-MM-DD format, or clear the date.');
+  return reviewDate(value);
 }
 export function parseCsv(input: string): Record<string, string>[] {
   if (input.length > 3_000_000) throw new AppError(413, 'CSV must be smaller than 3 MB.');
