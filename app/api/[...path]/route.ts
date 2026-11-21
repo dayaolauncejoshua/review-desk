@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '../../chatgpt-auth';
 import bionovaCatalog from '@/lib/integrations/bionova.json';
-import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, editedReviewDate, validProxySignature, reviewPicks, type ReviewPick, type ReviewRow } from '@/lib/reviews';
+import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, editedReviewDate, editableReviewText, validProxySignature, reviewPicks, type ReviewPick, type ReviewRow } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -204,7 +204,9 @@ async function route(request: Request, context: { params: Promise<{ path: string
     if (workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
     if (!draft && path === 'stores/connect-bionova' && request.method === 'POST') {
       const domain='mbsebz-nt.myshopify.com';
-      const existing=await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first<{brand_id:string}>();
+      const previous=await db.prepare("SELECT a.brand_id,s.shop_domain FROM audit_events a JOIN registered_stores s ON s.brand_id=a.brand_id WHERE a.action='brand_connected' AND a.detail LIKE 'Bionova Florida connected%' ORDER BY a.created_at DESC LIMIT 1").first<{brand_id:string;shop_domain:string}>();
+      if(previous&&previous.shop_domain!==domain)throw new AppError(409,'Bionova Florida now uses another Shopify address. Select its existing workspace and upload the new store catalog instead of reconnecting the original preset.');
+      const existing=previous||await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first<{brand_id:string}>();
       const id=existing?.brand_id||'store-'+crypto.randomUUID().replaceAll('-','');
       const statements=existing?[
         db.prepare('UPDATE brands SET brand_family=? WHERE id=?').bind('Bionova',id),
@@ -249,6 +251,23 @@ async function route(request: Request, context: { params: Promise<{ path: string
           db.prepare('UPDATE registered_stores SET publishing_enabled=? WHERE brand_id=?').bind(data.enabled?1:0,brand),
           db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,data.enabled?'publishing_enabled':'publishing_paused','Approved-review publishing changed from the dashboard',now),
         ]);
+      } else if (path === 'connection/reconnect' && request.method === 'POST') {
+        const data=await body(request),domain=shopDomain(data.domain),expected=shopDomain(data.expectedDomain);
+        if(data.confirmReconnect!==true)throw new AppError(400,'Confirm the Shopify address change. All existing reviews will be kept.');
+        if(expected!==config.domain)throw new AppError(409,'The Shopify address changed in another tab. Refresh before reconnecting.');
+        const website=storeWebsite(data.website===undefined?(config.website==='https://'+config.domain?'https://'+domain:config.website):data.website,domain);
+        if(domain!==config.domain){
+          const taken=await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=? AND brand_id<>?').bind(domain,brand).first();
+          if(taken)throw new AppError(409,'This Shopify address is already connected to another workspace. Select that workspace instead; existing reviews have not changed.');
+          try{
+            const result=await db.batch([
+              db.prepare('UPDATE registered_stores SET shop_domain=?,publishing_enabled=0,last_storefront_seen_at=NULL,last_storefront_product_id=NULL WHERE brand_id=? AND shop_domain=?').bind(domain,brand,expected),
+              db.prepare('UPDATE brands SET domain=?,website=? WHERE id=? AND changes()=1').bind(domain,website,brand),
+              db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) SELECT ?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),brand,user.userId,'store_reconnected',JSON.stringify({from:config.domain,to:domain,previousWebsite:config.website,website,reviewsPreserved:true,publishingPaused:true}),now),
+            ]);
+            if(!result[0].meta.changes)throw new AppError(409,'The Shopify address changed in another tab. Refresh before reconnecting.');
+          }catch(error){if(error instanceof AppError)throw error;if(await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=? AND brand_id<>?').bind(domain,brand).first())throw new AppError(409,'This Shopify address was connected in another tab. No reviews were changed.');throw error;}
+        }
       } else if (path === 'connection/settings' && request.method === 'POST') {
         const data = await body(request);
         if (data.domain!==undefined||data.shop_domain!==undefined||data.id!==undefined) throw new AppError(400,'The Shopify store identifier cannot be reassigned. Add or select another store.');
@@ -346,6 +365,22 @@ async function route(request: Request, context: { params: Promise<{ path: string
       }
       const result=statements.length?await db.batch(statements):[];let changed=0;for(let i=0;i<result.length;i+=2){if(result[i].meta.changes)changed++;else conflicts++;}
       return json({changed,unchanged,missing,conflicts,processed:items.length});
+    }
+    if (path === 'reviews/edit' && request.method === 'POST') {
+      const data=await body(request),id=cleanText(data.id,'Review ID',100),version=data.version;
+      if(typeof version!=='number'||!Number.isInteger(version)||version<1)throw new AppError(400,'Invalid review version.');
+      const existing=await db.prepare('SELECT * FROM reviews WHERE id=? AND brand_id=?').bind(id,brand).first<ReviewRow>();
+      if(!existing)throw new AppError(404,'Review not found for this store.');
+      if(existing.version!==version)throw new AppError(409,'This review changed in another tab. Close it, refresh, and try again.');
+      if(!draft&&!['import','fictional_preview'].includes(existing.source))throw new AppError(400,'Text editing is available for imported reviews only.');
+      const text=editableReviewText(data.text,existing.source);
+      if(text===existing.body)return json({review:existing,unchanged:true});
+      const result=await db.batch([
+        db.prepare('UPDATE reviews SET body=?,version=version+1 WHERE id=? AND brand_id=? AND version=?').bind(text,id,brand,version),
+        db.prepare('INSERT INTO audit_events(id,brand_id,review_id,actor_id,action,detail,created_at) SELECT ?,?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),brand,id,user.userId,'review_content_edited',JSON.stringify({before:existing.body,after:text}),now),
+      ]);
+      if(!result[0].meta.changes)throw new AppError(409,'This review changed in another tab. Close it, refresh, and try again.');
+      return json({review:{...existing,body:text,version:version+1}});
     }
     if (path === 'reviews/moderate' && request.method === 'POST') {
       const data = await body(request), id = cleanText(data.id,'Review ID',100), status = String(data.status), version = Number(data.version);

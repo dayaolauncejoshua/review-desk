@@ -46,6 +46,11 @@ export function productId(value: unknown): string {
   if (!/^\d{1,20}$/.test(id)) throw new AppError(400, 'A valid Shopify product ID is required.');
   return id;
 }
+export function editableReviewText(value: unknown, source: string): string {
+  let text=cleanText(value,'Review text',10000,3);
+  if(source==='fictional_preview'&&!/^\[Fictional preview/i.test(text))text='[Fictional preview — not a customer review] '+text;
+  return cleanText(text,'Review text',10000,3);
+}
 export function reviewDate(value: string): string | null {
   if (!value.trim()) return null;
   if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.test(value)) throw new AppError(400, 'Use YYYY-MM-DD or an ISO timestamp for reviewed_at.');

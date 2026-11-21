@@ -11,6 +11,11 @@ globalThis.fetch = async () => { requests++; throw Error('Demo must never send a
 const csv = readFileSync('public/demo/lexar-demo-reviews.csv', 'utf8');
 beforeEach(() => { memory.clear(); requests = 0; });
 
+test('demo imported-text editing preserves status and records old text locally',async()=>{
+ const row=(await demoApi('reviews?brand=lexar')).reviews[0];const result=await demoApi('reviews/edit?brand=lexar',{id:row.id,version:row.version,text:'TEST corrected local demo text'});assert.equal(result.review.body,'TEST corrected local demo text');assert.equal(result.review.status,row.status);assert.equal(result.review.reviewed_at,row.reviewed_at);assert.equal(result.review.version,row.version+1);
+ await assert.rejects(demoApi('reviews/edit?brand=lexar',{id:row.id,version:row.version,text:'TEST stale text'}));const history=(await demoApi('audit?brand=lexar')).events[0];assert.equal(JSON.parse(history.detail).before,row.body);assert.equal(requests,0);
+});
+
 test('demo date corrections preserve status and log old values without network requests',async()=>{
  const row=(await demoApi('reviews?brand=lexar')).reviews[0];
  await assert.rejects(demoApi('reviews/bulk?brand=lexar',{action:'date',items:[{id:row.id,version:row.version}],reviewedAt:'2026-02-30'}));
