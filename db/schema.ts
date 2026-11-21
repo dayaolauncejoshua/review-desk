@@ -6,6 +6,7 @@ export const workspaces = sqliteTable('workspaces', {
 export const brands = sqliteTable('brands', {
   id: text('id').primaryKey(), name: text('name').notNull(), domain: text('domain').notNull(),
   website: text('website').notNull(), catalogAt: text('catalog_at'), createdAt: text('created_at').notNull(),
+  brandFamily: text('brand_family').notNull().default('Lexar'),
 });
 export const products = sqliteTable('products', {
   brandId: text('brand_id').notNull().references(() => brands.id), id: text('id').notNull(),

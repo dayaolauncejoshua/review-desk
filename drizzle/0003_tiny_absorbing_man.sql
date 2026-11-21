@@ -1,0 +1,1 @@
+ALTER TABLE `brands` ADD `brand_family` text DEFAULT 'Lexar' NOT NULL;

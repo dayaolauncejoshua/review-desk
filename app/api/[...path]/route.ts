@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '../../chatgpt-auth';
+import bionovaCatalog from '@/lib/integrations/bionova.json';
 import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, editedReviewDate, validProxySignature, reviewPicks, type ReviewPick, type ReviewRow } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
@@ -125,7 +126,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
       if (request.method !== 'GET') throw new AppError(405,'Published reviews are read-only.');
       if (variables().REVIEW_DESK_REVIEWS_PUBLIC !== '1') throw new AppError(503,'Review publishing is not enabled.');
       const url = new URL(request.url), domain = shopDomain(url.searchParams.get('shop')), db = database();
-      const store = await db.prepare('SELECT b.id,b.website,s.publishing_enabled FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string;publishing_enabled:number}>();
+      const store = await db.prepare('SELECT b.id,b.website,b.brand_family,s.publishing_enabled FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string;publishing_enabled:number}>();
       if (!store) throw new AppError(404,'Store not registered.');
       const origin = request.headers.get('origin'), allowed = [new URL(store.website).origin,'https://'+domain];
       if (origin && !allowed.includes(origin)) throw new AppError(403,'Store origin is not allowed.');
@@ -151,7 +152,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
       if (request.method !== 'GET') throw new AppError(405,'This preview endpoint is read-only.');
       if (variables().REVIEW_DESK_DRAFT_PUBLIC !== '1') throw new AppError(503,'Preview feed is not enabled.');
       const url = new URL(request.url), domain = shopDomain(url.searchParams.get('shop')), product = productId(url.searchParams.get('product_id')), db = database();
-      const store = await db.prepare('SELECT b.id,b.website FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string}>();
+      const store = await db.prepare('SELECT b.id,b.website FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string;brand_family:string}>();
       if (!store) throw new AppError(404,'Store not registered.');
       const origin = request.headers.get('origin'), allowed = [new URL(store.website).origin,'https://'+domain];
       if (origin && !allowed.includes(origin)) throw new AppError(403,'Store origin is not allowed.');
@@ -201,13 +202,30 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     if (!workspace) throw new AppError(409, 'Create your review workspace first.');
     if (workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
+    if (!draft && path === 'stores/connect-bionova' && request.method === 'POST') {
+      const domain='mbsebz-nt.myshopify.com';
+      const existing=await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first<{brand_id:string}>();
+      const id=existing?.brand_id||'store-'+crypto.randomUUID().replaceAll('-','');
+      const statements=existing?[
+        db.prepare('UPDATE brands SET brand_family=? WHERE id=?').bind('Bionova',id),
+      ]:[
+        db.prepare('INSERT INTO brands(id,name,domain,website,brand_family,created_at) VALUES (?,?,?,?,?,?)').bind(id,'Bionova Florida',domain,'https://bionovaflorida.com','Bionova',now),
+        db.prepare('INSERT INTO registered_stores(brand_id,shop_domain,publishing_enabled,created_at) VALUES (?,?,1,?)').bind(id,domain,now),
+      ];
+      for(const product of bionovaCatalog)statements.push(db.prepare('INSERT INTO products(brand_id,id,handle,title,image,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at').bind(id,product.id,product.handle,product.title,product.image,now));
+      statements.push(db.prepare('UPDATE brands SET catalog_at=? WHERE id=?').bind(now,id));
+      statements.push(db.prepare('UPDATE registered_stores SET publishing_enabled=1 WHERE brand_id=?').bind(id));
+      statements.push(db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),id,user.userId,'brand_connected','Bionova Florida connected with public catalog snapshot (2026-11-21). Approved-review publishing enabled; Shopify products unchanged.',now));
+      try{await db.batch(statements);}catch(error){if(!existing&&await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first())throw new AppError(409,'Bionova was connected in another tab. Refresh and select Bionova.');throw error;}
+      return json({id,brands:await getBrands(),count:bionovaCatalog.length},existing?200:201);
+    }
     if (!draft && path === 'stores' && request.method === 'POST') {
-      const data = await body(request), name = cleanText(data.name,'Store name',100), domain = shopDomain(data.domain), website = storeWebsite(data.website,domain);
+      const data = await body(request), name = cleanText(data.name,'Store name',100), domain = shopDomain(data.domain), website = storeWebsite(data.website,domain),family=cleanText(data.brandFamily||'Lexar','Brand',80);
       if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu.');
       const id = 'store-' + crypto.randomUUID().replaceAll('-','');
       try {
         await db.batch([
-          db.prepare('INSERT INTO brands(id,name,domain,website,created_at) VALUES (?,?,?,?,?)').bind(id,name,domain,website,now),
+          db.prepare('INSERT INTO brands(id,name,domain,website,created_at,brand_family) VALUES (?,?,?,?,?,?)').bind(id,name,domain,website,now,family),
           db.prepare('INSERT INTO registered_stores(brand_id,shop_domain,created_at) VALUES (?,?,?)').bind(id,domain,now),
           db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),id,user.userId,'store_registered',domain,now),
         ]);
@@ -219,7 +237,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     const selectedBrand = assertBrand(url.searchParams.get('brand'));
     if (draft && selectedBrand !== 'lexar') throw new AppError(400,'The connected draft test belongs to Lexar. Choose a store in the main workspace to manage genuine reviews.');
-    const config = await db.prepare('SELECT b.id,b.name,b.domain,b.website FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE b.id=?').bind(selectedBrand).first<{id:string;name:string;domain:string;website:string}>();
+    const config = await db.prepare('SELECT b.id,b.name,b.domain,b.website,b.brand_family FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE b.id=?').bind(selectedBrand).first<{id:string;name:string;domain:string;website:string;brand_family:string}>();
     if (!config) throw new AppError(404,'This store is not registered in Review Desk.');
     const brand = draft ? DRAFT_BRAND : selectedBrand;
     if (path.startsWith('connection')) {
@@ -234,14 +252,14 @@ async function route(request: Request, context: { params: Promise<{ path: string
       } else if (path === 'connection/settings' && request.method === 'POST') {
         const data = await body(request);
         if (data.domain!==undefined||data.shop_domain!==undefined||data.id!==undefined) throw new AppError(400,'The Shopify store identifier cannot be reassigned. Add or select another store.');
-        const name=cleanText(data.name,'Store name',100),website=storeWebsite(data.website,config.domain);
+        const name=cleanText(data.name,'Store name',100),website=storeWebsite(data.website,config.domain),family=data.brandFamily===undefined?config.brand_family:cleanText(data.brandFamily,'Brand',80);
         await db.batch([
-          db.prepare('UPDATE brands SET name=?,website=? WHERE id=?').bind(name,website,brand),
+          db.prepare('UPDATE brands SET name=?,website=?,brand_family=? WHERE id=?').bind(name,website,family,brand),
           ...(website!==config.website?[db.prepare('UPDATE registered_stores SET last_storefront_seen_at=NULL,last_storefront_product_id=NULL WHERE brand_id=?').bind(brand)]:[]),
-          db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'store_settings_updated',JSON.stringify({name,website}),now),
+          db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'store_settings_updated',JSON.stringify({name,website,brandFamily:family}),now),
         ]);
       } else if (path!=='connection'||request.method!=='GET') throw new AppError(404,'Connection action not found.');
-      const state=await db.prepare('SELECT b.id,b.name,b.domain,b.website,s.publishing_enabled,s.last_storefront_seen_at,s.last_storefront_product_id FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE b.id=?').bind(brand).first();
+      const state=await db.prepare('SELECT b.id,b.name,b.domain,b.website,b.brand_family,s.publishing_enabled,s.last_storefront_seen_at,s.last_storefront_product_id FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE b.id=?').bind(brand).first();
       const counts=await db.prepare("SELECT sum(status='approved') approved,sum(status='pending') pending,sum(status='approved' AND NOT EXISTS(SELECT 1 FROM products p WHERE p.brand_id=r.brand_id AND p.id=r.product_id)) unlinked_approved FROM reviews r WHERE brand_id=? AND source IN ('import','storefront')").bind(brand).first();
       const products=await db.prepare("SELECT p.id,p.title,p.handle,count(r.id) approved FROM products p LEFT JOIN reviews r ON r.brand_id=p.brand_id AND r.product_id=p.id AND r.status='approved' AND r.source IN ('import','storefront') WHERE p.brand_id=? GROUP BY p.id,p.title,p.handle ORDER BY approved DESC,p.title LIMIT 5000").bind(brand).all();
       return json({store:state,counts,products:products.results,serviceAvailable:variables().REVIEW_DESK_REVIEWS_PUBLIC==='1'});

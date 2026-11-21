@@ -1,0 +1,52 @@
+{%- if product != blank and section.settings.enabled -%}
+<section id="bn-reviews-{{ section.id }}" class="bn-reviews" aria-labelledby="bn-reviews-title-{{ section.id }}" data-bionova-reviews data-shop="{{ shop.permanent_domain | escape }}" data-product="{{ product.id }}">
+  <div class="bn-reviews__wrap">
+    <header class="bn-reviews__header"><div><p class="bn-reviews__product">{{ product.title | escape }}</p><h2 id="bn-reviews-title-{{ section.id }}">{{ section.settings.heading | escape }}</h2></div><div class="bn-reviews__summary" data-review-summary hidden></div></header>
+    <p class="bn-reviews__message" data-review-message role="status">Loading reviews…</p>
+    <div class="bn-reviews__list" data-review-list></div>
+    <button type="button" class="bn-reviews__more" data-review-more hidden>Load more reviews</button>
+  </div>
+</section>
+<style>
+  #bn-reviews-{{ section.id }}{padding-block:56px;background:var(--bn-color-bg,#fff);color:var(--bn-color-text,#0a1530);font-family:var(--bn-font-body,Manrope,Arial,sans-serif);}
+  #bn-reviews-{{ section.id }} [hidden]{display:none!important}
+  #bn-reviews-{{ section.id }} .bn-reviews__wrap{width:min(100% - 64px,1440px);margin-inline:auto;}
+  #bn-reviews-{{ section.id }} .bn-reviews__header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-bottom:24px;border-bottom:1px solid var(--bn-color-border,#dbe5f5);}
+  #bn-reviews-{{ section.id }} .bn-reviews__product{margin:0 0 8px;color:var(--bn-color-text-muted,#46557a);font-size:.875rem;line-height:1.5;}
+  #bn-reviews-{{ section.id }} h2{margin:0;color:var(--bn-color-primary,#061738);font-family:var(--bn-font-display,Montserrat,Arial,sans-serif);font-size:clamp(1.5rem,2.4vw,2rem);font-weight:800;letter-spacing:-.03em;line-height:1.15;}
+  #bn-reviews-{{ section.id }} .bn-reviews__summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:.875rem;}
+  #bn-reviews-{{ section.id }} .bn-reviews__average{font-family:var(--bn-font-display,Montserrat,Arial,sans-serif);font-size:1.5rem;font-weight:800;color:var(--bn-color-primary,#061738);}
+  #bn-reviews-{{ section.id }} .bn-reviews__stars{color:var(--bn-color-accent,#0655d6);font-size:1rem;letter-spacing:.08em;white-space:nowrap;}
+  #bn-reviews-{{ section.id }} .bn-reviews__message{padding:24px 0;margin:0;font-size:1rem;line-height:1.6;color:var(--bn-color-text-muted,#46557a);}
+  #bn-reviews-{{ section.id }} article{display:grid;grid-template-columns:minmax(160px,220px) minmax(0,1fr);gap:32px;padding:28px 0;border-bottom:1px solid var(--bn-color-border,#dbe5f5);}
+  #bn-reviews-{{ section.id }} .bn-reviews__author{display:block;font-size:.875rem;font-weight:700;line-height:1.5;overflow-wrap:anywhere;}
+  #bn-reviews-{{ section.id }} time{display:block;margin-top:6px;font-size:.8125rem;color:var(--bn-color-text-muted,#46557a);line-height:1.5;}
+  #bn-reviews-{{ section.id }} .bn-reviews__body{margin:10px 0 0;font-size:1rem;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;}
+  #bn-reviews-{{ section.id }} .bn-reviews__more{display:block;min-height:44px;margin:28px auto 0;padding:12px 24px;border:1px solid var(--bn-navy-500,#0655d6);border-radius:8px;background:var(--bn-navy-500,#0655d6);color:#fff;font:700 .875rem var(--bn-font-display,Montserrat,Arial,sans-serif);cursor:pointer;}
+  #bn-reviews-{{ section.id }} .bn-reviews__more:disabled{opacity:.6;cursor:wait;}
+  #bn-reviews-{{ section.id }} .bn-reviews__more:focus-visible{outline:3px solid var(--bn-blue-300,#9cbdfc);outline-offset:3px;}
+  @media(max-width:767px){#bn-reviews-{{ section.id }}{padding-block:36px}#bn-reviews-{{ section.id }} .bn-reviews__wrap{width:calc(100% - 40px)}#bn-reviews-{{ section.id }} .bn-reviews__header{align-items:flex-start;flex-direction:column;gap:16px}#bn-reviews-{{ section.id }} article{grid-template-columns:minmax(0,1fr);gap:12px;padding:24px 0}}
+</style>
+<script>
+(()=>{
+ const root=document.getElementById('bn-reviews-{{ section.id }}');if(!root||root.dataset.ready)return;root.dataset.ready='true';
+ const list=root.querySelector('[data-review-list]'),summary=root.querySelector('[data-review-summary]'),message=root.querySelector('[data-review-message]'),more=root.querySelector('[data-review-more]');
+ let pages=1,busy=false,loaded=false,last='',disposed=false;const controller=new AbortController();
+ const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
+ const stars=rating=>{const node=el('span','bn-reviews__stars','★'.repeat(Math.round(rating))+'☆'.repeat(5-Math.round(rating)));node.setAttribute('aria-label',rating+' out of 5 stars');return node;};
+ async function load(){if(busy||disposed)return;busy=true;more.disabled=true;try{
+  const batches=[];for(let page=1;page<=pages;page++){const url='https://brand-review-desk.broadsunbird.chatgpt.site/api/storefront-reviews?shop='+encodeURIComponent(root.dataset.shop)+'&product_id='+encodeURIComponent(root.dataset.product)+'&page='+page;const response=await fetch(url,{credentials:'omit',cache:'no-store',signal:controller.signal});if(!response.ok)throw Error('Reviews unavailable');const data=await response.json();if(!data.publishedReviews||data.shop!==root.dataset.shop||String(data.productId)!==root.dataset.product||!Array.isArray(data.reviews))throw Error('Invalid review response');batches.push(data);}
+  if(disposed)return;const first=batches[0],reviews=batches.flatMap(data=>data.reviews),signature=JSON.stringify(batches);loaded=true;
+  if(last!==signature){last=signature;list.replaceChildren();summary.replaceChildren();summary.hidden=!first.total;message.hidden=first.total>0;message.textContent=first.total?'':'No reviews yet.';
+   if(first.total){summary.append(el('strong','bn-reviews__average',Number(first.average).toFixed(1)),stars(Number(first.average)),el('span','',first.total+' '+(first.total===1?'review':'reviews')));}
+   for(const review of reviews){const article=el('article'),meta=el('div'),content=el('div');meta.append(el('strong','bn-reviews__author',review.author));if(review.reviewed_at){const parsed=new Date(review.reviewed_at);if(!isNaN(parsed)){const time=el('time','',new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:/^\d{4}-\d{2}-\d{2}$/.test(review.reviewed_at)?'UTC':undefined}).format(parsed));time.dateTime=review.reviewed_at;meta.append(time);}}content.append(stars(review.rating),el('p','bn-reviews__body',review.body));article.append(meta,content);list.append(article);}
+  }more.hidden=reviews.length>=first.total;
+ }catch(error){if(!disposed&&!loaded){message.hidden=false;message.textContent='Reviews are not available yet.';}}finally{busy=false;more.disabled=false;}}
+ more.addEventListener('click',()=>{pages++;load();});const timer=setInterval(()=>{if(!document.hidden)load();},5000);const refresh=()=>{if(!document.hidden)load();};document.addEventListener('visibilitychange',refresh);
+ const dispose=()=>{disposed=true;controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};document.addEventListener('shopify:section:unload',event=>{if(event.detail.sectionId==='{{ section.id }}')dispose();});window.addEventListener('pagehide',dispose,{once:true});load();
+})();
+</script>
+{%- endif -%}
+{% schema %}
+{"name":"Bionova product reviews","settings":[{"type":"checkbox","id":"enabled","label":"Show product reviews","default":true},{"type":"text","id":"heading","label":"Heading","default":"Product reviews"}],"presets":[{"name":"Bionova product reviews"}]}
+{% endschema %}
