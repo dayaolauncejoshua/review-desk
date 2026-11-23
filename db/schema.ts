@@ -18,6 +18,7 @@ export const registeredStores = sqliteTable('registered_stores', {
   publishingEnabled: integer('publishing_enabled').notNull().default(0),
   lastStorefrontSeenAt: text('last_storefront_seen_at'),
   lastStorefrontProductId: text('last_storefront_product_id'),
+  removedAt: text('removed_at'),
   createdAt: text('created_at').notNull(),
 });
 export const importBatches = sqliteTable('import_batches', {

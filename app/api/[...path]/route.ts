@@ -46,7 +46,7 @@ async function getBrands(draft = false) {
   return (await database().prepare(`SELECT b.*, 'registered' connection_status,
     (SELECT count(*) FROM products p WHERE p.brand_id=b.id) product_count,
     (SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count
-    FROM brands b JOIN registered_stores s ON s.brand_id=b.id ORDER BY b.created_at,b.id`).all()).results;
+    FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.removed_at IS NULL ORDER BY b.created_at,b.id`).all()).results;
 }
 type ImportRecord = { id: string; product: string; title: string; sourceId: string | null; author: string; rating: number; text: string; date: string | null; hash: string; duplicate: boolean };
 async function prepareImport(csv: string, brand: string) {
@@ -87,7 +87,7 @@ async function prepareImport(csv: string, brand: string) {
 async function storefront(request: Request) {
   const url = new URL(request.url), db = database();
   const shop = url.searchParams.get('shop');
-  const brand = await db.prepare('SELECT brand_id id FROM registered_stores WHERE shop_domain=?').bind(shop || '').first<{ id: string }>();
+  const brand = await db.prepare('SELECT brand_id id FROM registered_stores WHERE shop_domain=? AND removed_at IS NULL').bind(shop || '').first<{ id: string }>();
   if (!brand) throw new AppError(401, 'Unknown store.');
   const variables = env as unknown as Record<string, string | undefined>;
   const secret = variables[`SHOPIFY_PROXY_SECRET_${brand.id.replaceAll('-', '_').toUpperCase()}`];
@@ -126,24 +126,25 @@ async function route(request: Request, context: { params: Promise<{ path: string
       if (request.method !== 'GET') throw new AppError(405,'Published reviews are read-only.');
       if (variables().REVIEW_DESK_REVIEWS_PUBLIC !== '1') throw new AppError(503,'Review publishing is not enabled.');
       const url = new URL(request.url), domain = shopDomain(url.searchParams.get('shop')), db = database();
-      const store = await db.prepare('SELECT b.id,b.website,b.brand_family,s.publishing_enabled FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string;publishing_enabled:number}>();
+      const store = await db.prepare('SELECT b.id,b.website,b.brand_family,s.publishing_enabled,s.removed_at FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string;publishing_enabled:number;removed_at:string|null}>();
       if (!store) throw new AppError(404,'Store not registered.');
       const origin = request.headers.get('origin'), allowed = [new URL(store.website).origin,'https://'+domain];
       if (origin && !allowed.includes(origin)) throw new AppError(403,'Store origin is not allowed.');
       const responseHeaders = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':origin||allowed[0],'Vary':'Origin'};
       if (!url.searchParams.has('product_id')) {
-        if (!store.publishing_enabled) return Response.json({publishedReviews:true,enabled:false,shop:domain,products:[]},{headers:responseHeaders});
+        if (store.removed_at || !store.publishing_enabled) return Response.json({publishedReviews:true,enabled:false,shop:domain,products:[]},{headers:responseHeaders});
         const products = await db.prepare("SELECT p.id,p.title,p.handle,count(*) total FROM products p JOIN reviews r ON r.brand_id=p.brand_id AND r.product_id=p.id WHERE p.brand_id=? AND r.status='approved' AND r.source IN ('import','storefront') GROUP BY p.id,p.title,p.handle ORDER BY p.title").bind(store.id).all();
         return Response.json({publishedReviews:true,shop:domain,products:products.results},{headers:responseHeaders});
       }
       const product = productId(url.searchParams.get('product_id')), page = Number(url.searchParams.get('page')||'1');
       if (!Number.isInteger(page)||page<1||page>10000) throw new AppError(400,'Invalid page.');
+      if(store.removed_at)return Response.json({publishedReviews:true,enabled:false,shop:domain,productId:product,total:0,average:null,reviews:[],page,pageSize:25},{headers:responseHeaders});
       if (!await db.prepare('SELECT id FROM products WHERE brand_id=? AND id=?').bind(store.id,product).first()) throw new AppError(404,'Product not found in this store.');
       if (origin) {
         const now = new Date().toISOString(), cutoff = new Date(Date.now()-60000).toISOString();
         await db.prepare('UPDATE registered_stores SET last_storefront_seen_at=?,last_storefront_product_id=? WHERE brand_id=? AND (last_storefront_seen_at IS NULL OR last_storefront_seen_at<?)').bind(now,product,store.id,cutoff).run();
       }
-      if (!store.publishing_enabled) return Response.json({publishedReviews:true,enabled:false,shop:domain,productId:product,total:0,average:null,reviews:[],page,pageSize:25},{headers:responseHeaders});
+      if (store.removed_at || !store.publishing_enabled) return Response.json({publishedReviews:true,enabled:false,shop:domain,productId:product,total:0,average:null,reviews:[],page,pageSize:25},{headers:responseHeaders});
       const summary = await db.prepare("SELECT count(*) total,avg(rating) average FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source IN ('import','storefront')").bind(store.id,product).first();
       const records = await db.prepare("SELECT author,rating,body,reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source IN ('import','storefront') ORDER BY received_at DESC,id DESC LIMIT 25 OFFSET ?").bind(store.id,product,(page-1)*25).all();
       return Response.json({publishedReviews:true,shop:domain,productId:product,...summary,reviews:records.results,page,pageSize:25},{headers:responseHeaders});
@@ -152,10 +153,11 @@ async function route(request: Request, context: { params: Promise<{ path: string
       if (request.method !== 'GET') throw new AppError(405,'This preview endpoint is read-only.');
       if (variables().REVIEW_DESK_DRAFT_PUBLIC !== '1') throw new AppError(503,'Preview feed is not enabled.');
       const url = new URL(request.url), domain = shopDomain(url.searchParams.get('shop')), product = productId(url.searchParams.get('product_id')), db = database();
-      const store = await db.prepare('SELECT b.id,b.website FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string;brand_family:string}>();
+      const store = await db.prepare('SELECT b.id,b.website,s.removed_at FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.shop_domain=?').bind(domain).first<{id:string;website:string;brand_family:string;removed_at:string|null}>();
       if (!store) throw new AppError(404,'Store not registered.');
       const origin = request.headers.get('origin'), allowed = [new URL(store.website).origin,'https://'+domain];
       if (origin && !allowed.includes(origin)) throw new AppError(403,'Store origin is not allowed.');
+      if(store.removed_at)return Response.json({fictionalPreview:true,shop:domain,total:0,average:null,reviews:[]},{headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':origin||allowed[0],'Vary':'Origin'}});
       if (!await db.prepare('SELECT id FROM products WHERE brand_id=? AND id=?').bind(store.id,product).first()) throw new AppError(404,'Product not found in this store.');
       const reviews = await db.prepare("SELECT author,rating,body,reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND source='fictional_preview' AND status='approved' ORDER BY received_at DESC,id DESC LIMIT 50").bind(store.id,product).all();
       const count = await db.prepare("SELECT count(*) total FROM reviews WHERE brand_id=? AND product_id=? AND source='fictional_preview' AND status='approved'").bind(store.id,product).first();
@@ -198,15 +200,30 @@ async function route(request: Request, context: { params: Promise<{ path: string
     if (path === 'me' && request.method === 'GET') {
       if (workspace && workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
       const brands = workspace ? await getBrands(draft) : [];
-      return json({ ready: !!workspace && brands.length > 0, brands, user: { name: user.displayName, email: user.email }, storefrontActive: false, draftFeedEnabled: variables().REVIEW_DESK_DRAFT_PUBLIC === '1' });
+      return json({ ready: !!workspace && (!draft || brands.length>0), brands, user: { name: user.displayName, email: user.email }, storefrontActive: false, draftFeedEnabled: variables().REVIEW_DESK_DRAFT_PUBLIC === '1' });
     }
     if (!workspace) throw new AppError(409, 'Create your review workspace first.');
     if (workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
+    if (!draft && path === 'stores/removed' && request.method === 'GET') {
+      const rows=await db.prepare('SELECT b.*,s.removed_at,(SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count,(SELECT count(*) FROM products p WHERE p.brand_id=b.id) product_count FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.removed_at IS NOT NULL ORDER BY s.removed_at DESC').all();
+      return json({stores:rows.results});
+    }
+    if (!draft && path === 'stores/restore' && request.method === 'POST') {
+      const data=await body(request),id=assertBrand(data.id),removedAt=cleanText(data.removedAt,'Removal version',60);
+      const result=await db.batch([
+        db.prepare('UPDATE registered_stores SET removed_at=NULL,publishing_enabled=0,last_storefront_seen_at=NULL,last_storefront_product_id=NULL WHERE brand_id=? AND removed_at=?').bind(id,removedAt),
+        db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) SELECT ?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),id,user.userId,'store_restored','Connection restored with its existing reviews and catalog. Publishing remains paused.',now),
+      ]);
+      if(!result[0].meta.changes)throw new AppError(409,'This connection was already restored or changed. Refresh removed stores.');
+      return json({id,brands:await getBrands()});
+    }
     if (!draft && path === 'stores/connect-bionova' && request.method === 'POST') {
       const domain='mbsebz-nt.myshopify.com';
-      const previous=await db.prepare("SELECT a.brand_id,s.shop_domain FROM audit_events a JOIN registered_stores s ON s.brand_id=a.brand_id WHERE a.action='brand_connected' AND a.detail LIKE 'Bionova Florida connected%' ORDER BY a.created_at DESC LIMIT 1").first<{brand_id:string;shop_domain:string}>();
+      const previous=await db.prepare("SELECT a.brand_id,s.shop_domain,s.removed_at FROM audit_events a JOIN registered_stores s ON s.brand_id=a.brand_id WHERE a.action='brand_connected' AND a.detail LIKE 'Bionova Florida connected%' ORDER BY a.created_at DESC LIMIT 1").first<{brand_id:string;shop_domain:string;removed_at:string|null}>();
+      if(previous?.removed_at)throw new AppError(409,'Bionova Florida was removed. Restore it from Removed stores to keep its existing reviews.');
       if(previous&&previous.shop_domain!==domain)throw new AppError(409,'Bionova Florida now uses another Shopify address. Select its existing workspace and upload the new store catalog instead of reconnecting the original preset.');
-      const existing=previous||await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first<{brand_id:string}>();
+      const existing=previous||await db.prepare('SELECT brand_id,removed_at FROM registered_stores WHERE shop_domain=?').bind(domain).first<{brand_id:string;removed_at:string|null}>();
+      if(existing?.removed_at)throw new AppError(409,'Bionova Florida was removed. Restore it from Removed stores.');
       const id=existing?.brand_id||'store-'+crypto.randomUUID().replaceAll('-','');
       const statements=existing?[
         db.prepare('UPDATE brands SET brand_family=? WHERE id=?').bind('Bionova',id),
@@ -223,7 +240,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     if (!draft && path === 'stores' && request.method === 'POST') {
       const data = await body(request), name = cleanText(data.name,'Store name',100), domain = shopDomain(data.domain), website = storeWebsite(data.website,domain),family=cleanText(data.brandFamily||'Lexar','Brand',80);
-      if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu.');
+      if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu, or restore it from Removed stores.');
       const id = 'store-' + crypto.randomUUID().replaceAll('-','');
       try {
         await db.batch([
@@ -232,18 +249,28 @@ async function route(request: Request, context: { params: Promise<{ path: string
           db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),id,user.userId,'store_registered',domain,now),
         ]);
       } catch (error) {
-        if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu.');
+        if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu, or restore it from Removed stores.');
         throw error;
       }
       return json({ id, brands: await getBrands() },201);
     }
     const selectedBrand = assertBrand(url.searchParams.get('brand'));
     if (draft && selectedBrand !== 'lexar') throw new AppError(400,'The connected draft test belongs to Lexar. Choose a store in the main workspace to manage genuine reviews.');
-    const config = await db.prepare('SELECT b.id,b.name,b.domain,b.website,b.brand_family FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE b.id=?').bind(selectedBrand).first<{id:string;name:string;domain:string;website:string;brand_family:string}>();
+    const config = await db.prepare('SELECT b.id,b.name,b.domain,b.website,b.brand_family FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE b.id=? AND s.removed_at IS NULL').bind(selectedBrand).first<{id:string;name:string;domain:string;website:string;brand_family:string}>();
     if (!config) throw new AppError(404,'This store is not registered in Review Desk.');
     const brand = draft ? DRAFT_BRAND : selectedBrand;
     if (path.startsWith('connection')) {
       if (draft) throw new AppError(400,'Manage store publishing in the main workspace.');
+      if (path === 'connection/remove' && request.method === 'POST') {
+        const data=await body(request),domain=shopDomain(data.confirmDomain);
+        if(data.confirmRemove!==true||domain!==config.domain)throw new AppError(400,'Confirm removal by entering the current Shopify address. Reviews will be kept.');
+        const result=await db.batch([
+          db.prepare('UPDATE registered_stores SET removed_at=?,publishing_enabled=0,last_storefront_seen_at=NULL,last_storefront_product_id=NULL WHERE brand_id=? AND shop_domain=? AND removed_at IS NULL').bind(now,brand,domain),
+          db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) SELECT ?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),brand,user.userId,'store_removed','Store connection removed. Reviews and catalog preserved for restoration.',now),
+        ]);
+        if(!result[0].meta.changes)throw new AppError(409,'This connection changed. Refresh before removing it.');
+        return json({removed:true,brands:await getBrands()});
+      }
       if (path === 'connection/publishing' && request.method === 'POST') {
         const data = await body(request);
         if (typeof data.enabled !== 'boolean') throw new AppError(400,'Choose whether publishing is enabled.');
@@ -253,7 +280,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
         ]);
       } else if (path === 'connection/reconnect' && request.method === 'POST') {
         const data=await body(request),domain=shopDomain(data.domain),expected=shopDomain(data.expectedDomain);
-        if(data.confirmReconnect!==true)throw new AppError(400,'Confirm the Shopify address change. All existing reviews will be kept.');
+        if(domain!==config.domain&&data.confirmReconnect!==true)throw new AppError(400,'Confirm the Shopify address change. All existing reviews will be kept.');
         if(expected!==config.domain)throw new AppError(409,'The Shopify address changed in another tab. Refresh before reconnecting.');
         const website=storeWebsite(data.website===undefined?(config.website==='https://'+config.domain?'https://'+domain:config.website):data.website,domain);
         if(domain!==config.domain){
@@ -267,6 +294,12 @@ async function route(request: Request, context: { params: Promise<{ path: string
             ]);
             if(!result[0].meta.changes)throw new AppError(409,'The Shopify address changed in another tab. Refresh before reconnecting.');
           }catch(error){if(error instanceof AppError)throw error;if(await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=? AND brand_id<>?').bind(domain,brand).first())throw new AppError(409,'This Shopify address was connected in another tab. No reviews were changed.');throw error;}
+        }else if(website!==config.website){
+          await db.batch([
+            db.prepare('UPDATE brands SET website=? WHERE id=?').bind(website,brand),
+            db.prepare('UPDATE registered_stores SET last_storefront_seen_at=NULL,last_storefront_product_id=NULL WHERE brand_id=?').bind(brand),
+            db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'store_settings_updated',JSON.stringify({previousWebsite:config.website,website}),now),
+          ]);
         }
       } else if (path === 'connection/settings' && request.method === 'POST') {
         const data = await body(request);

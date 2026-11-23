@@ -1,4 +1,4 @@
-﻿# Lexar Review Desk
+# Lexar Review Desk
 
 Owner-authorized review administration with durable Cloudflare D1 storage and a registry for multiple independent Shopify stores. The existing Lexar records and separate Lexar draft testing workspace are preserved.
 
@@ -115,3 +115,11 @@ POST /api/reviews/edit edits imported review bodies with per-store authorization
 
 
 The Active store dropdown now filters to the current brand family, matching the sidebar and mobile selectors. Review-type select, search, product/rating controls and Dates share a 44px height and align at their bottom edge. New-store theme setup instructions are visible when no storefront request has been observed, explicitly distinguish publishing from theme installation, and include the reusable Bionova section download plus Shopify template steps. No review records or Shopify themes are changed by this dashboard release.
+
+
+Connection save verification and reversible removal
+
+- Fixed same-domain connection updates: changing only the public website now writes it instead of returning a silent no-op. Website-only changes preserve publishing state. Client saves read back the connection and compare persisted fields before confirming success; dirty drafts survive polling, both website forms synchronize, and save-specific loaders plus owner feedback show pending/success/failure.
+- registered_stores.removed_at is nullable (schema-only migration 0004). POST connection/remove requires explicit confirmation and the current domain; it pauses publishing and marks removal without deleting reviews, catalog rows, import batches or audit history. The active registry, private operations and signed proxy reject removed stores. Customer/fictional public feeds return an empty disabled payload for removed stores so already-open theme widgets clear their cards without retaining stale reviews.
+- GET stores/removed and POST stores/restore are owner-protected. Restore matches the removal version, keeps the same immutable ID and records, and leaves publishing paused. Removed domains stay reserved, and Bionova setup cannot silently reactivate them. The main workspace stays ready when no active stores remain, rendering add/restore controls with no invalid review requests. Draft workspace initialization still requires its own brand record.
+- Local integration/browser checks cover same-domain save regression, verification/loading feedback, persisted domain changes, CSRF/auth, confirmation/cancel, all-record preservation, feed suppression, restore, and no-active-store rendering. No production store is removed by deployment.
