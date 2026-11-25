@@ -204,26 +204,46 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     if (!workspace) throw new AppError(409, 'Create your review workspace first.');
     if (workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
-    if (!draft && path === 'stores/removed' && request.method === 'GET') {
+    if (!draft && (path === 'stores/inactive' || path === 'stores/removed') && request.method === 'GET') {
       const rows=await db.prepare('SELECT b.*,s.removed_at,(SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count,(SELECT count(*) FROM products p WHERE p.brand_id=b.id) product_count FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.removed_at IS NOT NULL ORDER BY s.removed_at DESC').all();
       return json({stores:rows.results});
     }
-    if (!draft && path === 'stores/restore' && request.method === 'POST') {
-      const data=await body(request),id=assertBrand(data.id),removedAt=cleanText(data.removedAt,'Removal version',60);
+    if (!draft && path === 'stores/restore') throw new AppError(410,'Store restoration is no longer available. Refresh Review Desk for permanent deletion.');
+    if (!draft && path === 'stores/delete-preview' && request.method === 'GET') {
+      const id=assertBrand(url.searchParams.get('id'));
+      const store=await db.prepare('SELECT b.id,b.name,b.domain,b.brand_family,s.removed_at,(SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count,(SELECT count(*) FROM products p WHERE p.brand_id=b.id) product_count,(SELECT count(*) FROM import_batches i WHERE i.brand_id=b.id) import_count FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE b.id=?').bind(id).first();
+      if(!store)throw new AppError(404,'This store no longer exists. Refresh the store list.');
+      return json({store});
+    }
+    if (!draft && path === 'stores/delete' && request.method === 'POST') {
+      const data=await body(request),id=assertBrand(data.id),domain=shopDomain(data.confirmDomain);
+      if(data.confirmDelete!==true||data.confirmDataLoss!==true)throw new AppError(400,'Confirm permanent deletion of this store and all its Review Desk data.');
+      const store=await db.prepare('SELECT brand_id,shop_domain FROM registered_stores WHERE brand_id=?').bind(id).first<{brand_id:string;shop_domain:string}>();
+      if(!store)throw new AppError(404,'This store has already been deleted or does not exist.');
+      if(store.shop_domain!==domain)throw new AppError(409,'The Shopify address changed. Refresh the deletion preview and confirm the current address.');
+      // Fetch before the destructive transaction so a later list-read failure cannot
+      // turn a committed deletion into a misleading error response.
+      const nextBrands=(await getBrands()).filter(row=>row.id!==id);
+      const guard='EXISTS (SELECT 1 FROM registered_stores s WHERE s.brand_id=? AND s.shop_domain=?)';
       const result=await db.batch([
-        db.prepare('UPDATE registered_stores SET removed_at=NULL,publishing_enabled=0,last_storefront_seen_at=NULL,last_storefront_product_id=NULL WHERE brand_id=? AND removed_at=?').bind(id,removedAt),
-        db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) SELECT ?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),id,user.userId,'store_restored','Connection restored with its existing reviews and catalog. Publishing remains paused.',now),
+        db.prepare('DELETE FROM reviews WHERE brand_id=? AND '+guard).bind(id,id,domain),
+        db.prepare('DELETE FROM audit_events WHERE brand_id=? AND '+guard).bind(id,id,domain),
+        db.prepare('DELETE FROM import_batches WHERE brand_id=? AND '+guard).bind(id,id,domain),
+        db.prepare('DELETE FROM products WHERE brand_id=? AND '+guard).bind(id,id,domain),
+        db.prepare('DELETE FROM rate_limits WHERE key LIKE ? AND '+guard).bind(id+':%',id,domain),
+        db.prepare('DELETE FROM registered_stores WHERE brand_id=? AND shop_domain=?').bind(id,domain),
+        db.prepare('DELETE FROM brands WHERE id=? AND NOT EXISTS (SELECT 1 FROM registered_stores s WHERE s.brand_id=?)').bind(id,id),
       ]);
-      if(!result[0].meta.changes)throw new AppError(409,'This connection was already restored or changed. Refresh removed stores.');
-      return json({id,brands:await getBrands()});
+      if(!result[6].meta.changes)throw new AppError(409,'This store changed during deletion. Refresh before trying again.');
+      return json({deleted:true,id,brands:nextBrands});
     }
     if (!draft && path === 'stores/connect-bionova' && request.method === 'POST') {
       const domain='mbsebz-nt.myshopify.com';
       const previous=await db.prepare("SELECT a.brand_id,s.shop_domain,s.removed_at FROM audit_events a JOIN registered_stores s ON s.brand_id=a.brand_id WHERE a.action='brand_connected' AND a.detail LIKE 'Bionova Florida connected%' ORDER BY a.created_at DESC LIMIT 1").first<{brand_id:string;shop_domain:string;removed_at:string|null}>();
-      if(previous?.removed_at)throw new AppError(409,'Bionova Florida was removed. Restore it from Removed stores to keep its existing reviews.');
+      if(previous?.removed_at)throw new AppError(409,'Bionova Florida was removed. Use Previously removed stores to permanently delete its old data before starting again.');
       if(previous&&previous.shop_domain!==domain)throw new AppError(409,'Bionova Florida now uses another Shopify address. Select its existing workspace and upload the new store catalog instead of reconnecting the original preset.');
       const existing=previous||await db.prepare('SELECT brand_id,removed_at FROM registered_stores WHERE shop_domain=?').bind(domain).first<{brand_id:string;removed_at:string|null}>();
-      if(existing?.removed_at)throw new AppError(409,'Bionova Florida was removed. Restore it from Removed stores.');
+      if(existing?.removed_at)throw new AppError(409,'Bionova Florida was removed. Use Previously removed stores to permanently delete it before starting again.');
       const id=existing?.brand_id||'store-'+crypto.randomUUID().replaceAll('-','');
       const statements=existing?[
         db.prepare('UPDATE brands SET brand_family=? WHERE id=?').bind('Bionova',id),
@@ -240,7 +260,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
     }
     if (!draft && path === 'stores' && request.method === 'POST') {
       const data = await body(request), name = cleanText(data.name,'Store name',100), domain = shopDomain(data.domain), website = storeWebsite(data.website,domain),family=cleanText(data.brandFamily||'Lexar','Brand',80);
-      if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu, or restore it from Removed stores.');
+      if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu, or permanently delete its previous inactive workspace first.');
       const id = 'store-' + crypto.randomUUID().replaceAll('-','');
       try {
         await db.batch([
@@ -249,7 +269,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
           db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),id,user.userId,'store_registered',domain,now),
         ]);
       } catch (error) {
-        if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu, or restore it from Removed stores.');
+        if (await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first()) throw new AppError(409,'This Shopify store is already registered. Select it from the store menu, or permanently delete its previous inactive workspace first.');
         throw error;
       }
       return json({ id, brands: await getBrands() },201);
@@ -261,16 +281,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
     const brand = draft ? DRAFT_BRAND : selectedBrand;
     if (path.startsWith('connection')) {
       if (draft) throw new AppError(400,'Manage store publishing in the main workspace.');
-      if (path === 'connection/remove' && request.method === 'POST') {
-        const data=await body(request),domain=shopDomain(data.confirmDomain);
-        if(data.confirmRemove!==true||domain!==config.domain)throw new AppError(400,'Confirm removal by entering the current Shopify address. Reviews will be kept.');
-        const result=await db.batch([
-          db.prepare('UPDATE registered_stores SET removed_at=?,publishing_enabled=0,last_storefront_seen_at=NULL,last_storefront_product_id=NULL WHERE brand_id=? AND shop_domain=? AND removed_at IS NULL').bind(now,brand,domain),
-          db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) SELECT ?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),brand,user.userId,'store_removed','Store connection removed. Reviews and catalog preserved for restoration.',now),
-        ]);
-        if(!result[0].meta.changes)throw new AppError(409,'This connection changed. Refresh before removing it.');
-        return json({removed:true,brands:await getBrands()});
-      }
+      if(path==='connection/remove')throw new AppError(410,'Removal has changed to permanent deletion. Refresh Review Desk and use Delete store with its data-loss confirmation.');
       if (path === 'connection/publishing' && request.method === 'POST') {
         const data = await body(request);
         if (typeof data.enabled !== 'boolean') throw new AppError(400,'Choose whether publishing is enabled.');
