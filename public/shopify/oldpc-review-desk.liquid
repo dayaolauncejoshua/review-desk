@@ -1,0 +1,5 @@
+{%- if settings.oldpc_review_desk_enabled != false -%}
+<div hidden data-oldpc-review-config data-shop="{{ shop.permanent_domain | escape }}" data-product="{{ product.id }}" data-enabled="true"></div>
+<style>[data-oldpc-store-rating][hidden],[data-oldpc-legacy-widget][hidden]{display:none!important}</style>
+<script src="{{ 'oldpc-review-desk.js' | asset_url }}" defer="defer"></script>
+{%- endif -%}

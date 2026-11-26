@@ -1,0 +1,63 @@
+OLD PC / REVIEW DESK
+
+The connected Old PC theme detects each store through shop.permanent_domain.
+Copying that connected theme to another Old PC store needs no identifiers changed
+in the code. Register the new store under Brand: Old PC in Review Desk, import its
+own catalog, import genuine reviews, approve them, and enable publishing.
+
+This connector does not import the theme's embedded testimonials, generated
+counts or generated ratings. It does not write Shopify products or metafields.
+Imported reviews are not labelled as verified purchases.
+
+FOR AN OLD PC THEME THAT DOES NOT HAVE THE CONNECTOR YET
+Back up the theme first. Merge these changes into your current files; do not
+replace your customized product section with one from a different store.
+
+1. Upload oldpc-review-desk.js to assets and oldpc-review-desk.liquid to snippets.
+2. In layout/theme.liquid, before </body>, add:
+   {% render 'oldpc-review-desk' %}
+3. In config/settings_schema.json, add a settings group named Review Desk with
+   a checkbox id oldpc_review_desk_enabled, label Use Review Desk reviews,
+   default true. Theme settings can then disable the connector.
+4. In sections/main-product.liquid, add this attribute to the existing
+   a.bp-pstars-link (keep its three existing child spans):
+   data-oldpc-product-rating="{{ product.id }}"
+   Add data-oldpc-legacy-widget to the old external #reviews-widget container.
+5. In snippets/card-product.liquid, add this to div.bp-card-rating
+   (keep its existing three child spans):
+   data-oldpc-product-rating="{{ card_product.id }}"
+6. In sections/bp-product-reviews.liquid, add to div#bp-reviews:
+   data-oldpc-review-section data-oldpc-section-id="{{ section.id }}"
+   data-heading="Customer Reviews"
+   Its existing styles and original markup stay in place. The connector renders
+   approved product-specific reviews inside this same section.
+7. In sections/ss-parallax-banner.liquid, add these attributes:
+   .hero-reviews-{{ section.id }}: data-oldpc-store-rating
+   .hero-stars-{{ section.id }}: data-oldpc-store-stars
+   .hero-rating-{{ section.id }}: data-oldpc-store-average
+   Keep the existing [data-bp-store-review-count] span.
+   Wrap the configured review label in <span data-oldpc-store-label>...</span>.
+8. In assets/bp-store-review-total.js, at the start of updateTargets(count), add:
+   if (document.documentElement.dataset.oldpcReviewSource === 'desk') return;
+   This prevents the old generated counter overwriting the approved-review total.
+
+PUBLISHING AND TESTING
+Use Review Desk's Connect Old PC Burnaby button for the prepared store,
+dtcnc7-vc.myshopify.com (burnabypeptides.store). This loads the catalog and enables
+the approved-review feed. It does not import testimonials or create reviews.
+Other Old PC stores use Add store and their own permanent Shopify address.
+
+With publishing enabled, zero approved reviews means zero reviews, never a
+generated count. The hero summary is hidden until approved catalog-linked
+reviews exist. Its average is weighted across all such reviews in this store.
+Product cards and product-page ratings use each product's own reviews.
+
+Changes refresh every five seconds while the page is visible. Product reviews
+load 25 at a time; Show more reviews loads the next page. Missing dates stay empty.
+Pausing publishing or disabling the theme toggle returns to the original theme
+review displays. Those original displays still contain embedded testimonials
+and generated numbers, so they are not Review Desk customer data.
+
+An unregistered store also keeps its original displays. A transient feed error
+keeps the last successfully loaded reviews visible. Register the correct store
+and check Store connection's storefront activity after opening a product page.

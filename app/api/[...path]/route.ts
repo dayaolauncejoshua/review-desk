@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '../../chatgpt-auth';
 import bionovaCatalog from '@/lib/integrations/bionova.json';
+import oldpcCatalog from '@/lib/integrations/oldpc.json';
 import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, editedReviewDate, editableReviewText, validProxySignature, reviewPicks, type ReviewPick, type ReviewRow } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
@@ -133,8 +134,9 @@ async function route(request: Request, context: { params: Promise<{ path: string
       const responseHeaders = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':origin||allowed[0],'Vary':'Origin'};
       if (!url.searchParams.has('product_id')) {
         if (store.removed_at || !store.publishing_enabled) return Response.json({publishedReviews:true,enabled:false,shop:domain,products:[]},{headers:responseHeaders});
-        const products = await db.prepare("SELECT p.id,p.title,p.handle,count(*) total FROM products p JOIN reviews r ON r.brand_id=p.brand_id AND r.product_id=p.id WHERE p.brand_id=? AND r.status='approved' AND r.source IN ('import','storefront') GROUP BY p.id,p.title,p.handle ORDER BY p.title").bind(store.id).all();
-        return Response.json({publishedReviews:true,shop:domain,products:products.results},{headers:responseHeaders});
+        const products = await db.prepare("SELECT p.id,p.title,p.handle,count(*) total,avg(r.rating) average FROM products p JOIN reviews r ON r.brand_id=p.brand_id AND r.product_id=p.id WHERE p.brand_id=? AND r.status='approved' AND r.source IN ('import','storefront') GROUP BY p.id,p.title,p.handle ORDER BY p.title").bind(store.id).all();
+        const total=products.results.reduce((sum,row)=>sum+Number(row.total),0),weighted=products.results.reduce((sum,row)=>sum+Number(row.total)*Number(row.average),0);
+        return Response.json({publishedReviews:true,enabled:true,shop:domain,total,average:total?weighted/total:null,products:products.results},{headers:responseHeaders});
       }
       const product = productId(url.searchParams.get('product_id')), page = Number(url.searchParams.get('page')||'1');
       if (!Number.isInteger(page)||page<1||page>10000) throw new AppError(400,'Invalid page.');
@@ -257,6 +259,27 @@ async function route(request: Request, context: { params: Promise<{ path: string
       statements.push(db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),id,user.userId,'brand_connected','Bionova Florida connected with public catalog snapshot (2026-11-21). Approved-review publishing enabled; Shopify products unchanged.',now));
       try{await db.batch(statements);}catch(error){if(!existing&&await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first())throw new AppError(409,'Bionova was connected in another tab. Refresh and select Bionova.');throw error;}
       return json({id,brands:await getBrands(),count:bionovaCatalog.length},existing?200:201);
+    }
+    if (!draft && path === 'stores/connect-oldpc' && request.method === 'POST') {
+      const domain='dtcnc7-vc.myshopify.com';
+      const previous=await db.prepare("SELECT a.brand_id,s.shop_domain,s.removed_at FROM audit_events a JOIN registered_stores s ON s.brand_id=a.brand_id WHERE a.action='brand_connected' AND a.detail LIKE 'Old PC Burnaby connected%' ORDER BY a.created_at DESC LIMIT 1").first<{brand_id:string;shop_domain:string;removed_at:string|null}>();
+      if(previous?.removed_at)throw new AppError(409,'Old PC Burnaby was removed. Use Previously removed stores to permanently delete its old data before starting again.');
+      if(previous&&previous.shop_domain!==domain)throw new AppError(409,'Old PC Burnaby now uses another Shopify address. Select its existing workspace and upload the new store catalog instead of reconnecting the original preset.');
+      const existing=previous||await db.prepare('SELECT brand_id,removed_at FROM registered_stores WHERE shop_domain=?').bind(domain).first<{brand_id:string;removed_at:string|null}>();
+      if(existing?.removed_at)throw new AppError(409,'Old PC Burnaby was removed. Use Previously removed stores to permanently delete it before starting again.');
+      const id=existing?.brand_id||'store-'+crypto.randomUUID().replaceAll('-','');
+      const statements=existing?[
+        db.prepare('UPDATE brands SET brand_family=? WHERE id=?').bind('Old PC',id),
+      ]:[
+        db.prepare('INSERT INTO brands(id,name,domain,website,brand_family,created_at) VALUES (?,?,?,?,?,?)').bind(id,'Old PC Burnaby',domain,'https://burnabypeptides.store','Old PC',now),
+        db.prepare('INSERT INTO registered_stores(brand_id,shop_domain,publishing_enabled,created_at) VALUES (?,?,1,?)').bind(id,domain,now),
+      ];
+      for(const product of oldpcCatalog)statements.push(db.prepare('INSERT INTO products(brand_id,id,handle,title,image,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at').bind(id,product.id,product.handle,product.title,product.image,now));
+      statements.push(db.prepare('UPDATE brands SET catalog_at=? WHERE id=?').bind(now,id));
+      statements.push(db.prepare('UPDATE registered_stores SET publishing_enabled=1 WHERE brand_id=?').bind(id));
+      statements.push(db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),id,user.userId,'brand_connected','Old PC Burnaby connected with public catalog snapshot (2026-11-26). Approved-review publishing enabled; Shopify products unchanged.',now));
+      try{await db.batch(statements);}catch(error){if(!existing&&await db.prepare('SELECT brand_id FROM registered_stores WHERE shop_domain=?').bind(domain).first())throw new AppError(409,'Old PC was connected in another tab. Refresh and select Old PC.');throw error;}
+      return json({id,brands:await getBrands(),count:oldpcCatalog.length},existing?200:201);
     }
     if (!draft && path === 'stores' && request.method === 'POST') {
       const data = await body(request), name = cleanText(data.name,'Store name',100), domain = shopDomain(data.domain), website = storeWebsite(data.website,domain),family=cleanText(data.brandFamily||'Lexar','Brand',80);
