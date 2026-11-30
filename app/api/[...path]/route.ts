@@ -133,6 +133,18 @@ async function route(request: Request, context: { params: Promise<{ path: string
       const origin = request.headers.get('origin'), allowed = [new URL(store.website).origin,'https://'+domain];
       if (origin && !allowed.includes(origin)) throw new AppError(403,'Store origin is not allowed.');
       const responseHeaders = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':origin||allowed[0],'Vary':'Origin'};
+      if(url.searchParams.has('featured')){
+        if(url.searchParams.get('featured')!=='1'||url.searchParams.has('product_id'))throw new AppError(400,'Choose the featured store feed without a product filter.');
+        const ids=(url.searchParams.get('ids')||'').split(',').filter(Boolean);
+        if(ids.length>12||new Set(ids).size!==ids.length||ids.some(id=>!/^[A-Za-z0-9_-]{1,100}$/.test(id)))throw new AppError(400,'Choose up to 12 unique featured review IDs.');
+        if(store.removed_at||!store.publishing_enabled)return Response.json({publishedReviews:true,featured:true,enabled:false,shop:domain,reviews:[]},{headers:responseHeaders});
+        const select="SELECT r.id,r.product_id,p.title product_title,r.author,r.rating,r.body,r.reviewed_at FROM reviews r JOIN products p ON p.brand_id=r.brand_id AND p.id=r.product_id WHERE r.brand_id=? AND r.status='approved' AND r.source IN ('import','storefront')";
+        const kept=ids.length?(await db.prepare(select+' AND r.id IN ('+ids.map(()=>'?').join(',')+')').bind(store.id,...ids).all<{id:string}>()).results:[];
+        kept.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));
+        const excluded=kept.map(row=>row.id),remaining=12-kept.length;
+        const extra=remaining?(await db.prepare(select+(excluded.length?' AND r.id NOT IN ('+excluded.map(()=>'?').join(',')+')':'')+' ORDER BY random() LIMIT ?').bind(store.id,...excluded,remaining).all()).results:[];
+        return Response.json({publishedReviews:true,featured:true,enabled:true,shop:domain,reviews:[...kept,...extra]},{headers:responseHeaders});
+      }
       if (!url.searchParams.has('product_id')) {
         if (store.removed_at || !store.publishing_enabled) return Response.json({publishedReviews:true,enabled:false,shop:domain,products:[]},{headers:responseHeaders});
         const products = await db.prepare("SELECT p.id,p.title,p.handle,count(*) total,avg(r.rating) average FROM products p JOIN reviews r ON r.brand_id=p.brand_id AND r.product_id=p.id WHERE p.brand_id=? AND r.status='approved' AND r.source IN ('import','storefront') GROUP BY p.id,p.title,p.handle ORDER BY p.title").bind(store.id).all();
@@ -149,7 +161,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
       }
       if (store.removed_at || !store.publishing_enabled) return Response.json({publishedReviews:true,enabled:false,shop:domain,productId:product,total:0,average:null,reviews:[],page,pageSize:25},{headers:responseHeaders});
       const summary = await db.prepare("SELECT count(*) total,avg(rating) average FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source IN ('import','storefront')").bind(store.id,product).first();
-      const records = await db.prepare("SELECT author,rating,body,reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source IN ('import','storefront') ORDER BY received_at DESC,id DESC LIMIT 25 OFFSET ?").bind(store.id,product,(page-1)*25).all();
+      const records = await db.prepare("SELECT id,author,rating,body,reviewed_at FROM reviews WHERE brand_id=? AND product_id=? AND status='approved' AND source IN ('import','storefront') ORDER BY received_at DESC,id DESC LIMIT 25 OFFSET ?").bind(store.id,product,(page-1)*25).all();
       return Response.json({publishedReviews:true,shop:domain,productId:product,...summary,reviews:records.results,page,pageSize:25},{headers:responseHeaders});
     }
     if (path === 'fictional-preview') {

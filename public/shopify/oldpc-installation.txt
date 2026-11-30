@@ -1,66 +1,69 @@
-OLD PC / REVIEW DESK
+OLD PC REVIEW DESK CONNECTOR — V2 (30 NOVEMBER 2026)
 
-The connected Old PC theme detects each store through shop.permanent_domain.
-Copying that connected theme to another Old PC store needs no identifiers changed
-in the code. Register the new store under Brand: Old PC in Review Desk, import its
-own catalog, import genuine reviews, approve them, and enable publishing.
+UPGRADE AN EXISTING INSTALLATION
+1. Replace assets/oldpc-review-desk.js and snippets/oldpc-review-desk.liquid with
+   the current files from this kit.
+2. Move the existing {% render 'oldpc-review-desk' %} line from the body to
+   immediately BEFORE </head> in layout/theme.liquid. Keep exactly one include.
+3. In sections/bp-reviews-marquee.liquid, change its opening section to:
+   <section class="bp-rm-{{ section.id }}" data-oldpc-home-reviews
+            data-oldpc-section-id="{{ section.id }}">
+   Wrap only {{ section.settings.eyebrow }} with:
+   <span data-oldpc-home-label>{{ section.settings.eyebrow }}</span>
+   Keep the adjacent decorative spans, original cards, track and CSS.
+4. The existing product, card and hero data attributes stay unchanged.
 
-This connector does not import the theme's embedded testimonials, generated
-counts or generated ratings. It does not write Shopify products or metafields.
-Imported reviews are not labelled as verified purchases.
+FRESH INSTALLATION — COMPLETE FILE LIST
+Add assets/oldpc-review-desk.js and snippets/oldpc-review-desk.liquid.
+Edit layout/theme.liquid: render the snippet before </head>, once only.
+Edit config/settings_schema.json: add the Review Desk checkbox group with
+  id oldpc_review_desk_enabled, default true.
+Edit sections/main-product.liquid:
+  Add data-oldpc-product-rating="{{ product.id }}" to a.bp-pstars-link.
+  Keep its three spans (stars/rating/count). Add data-oldpc-legacy-widget to the
+  existing #reviews-widget div, if present; preserve its other attributes.
+Edit snippets/card-product.liquid:
+  Add data-oldpc-product-rating="{{ card_product.id }}" to div.bp-card-rating;
+  preserve its inline styles and three child spans.
+Edit sections/bp-product-reviews.liquid:
+  Add data-oldpc-review-section data-oldpc-section-id="{{ section.id }}"
+  data-heading="Customer Reviews" to div#bp-reviews. Keep its original markup/CSS.
+Edit sections/bp-reviews-marquee.liquid: add the homepage attributes above.
+Edit sections/ss-parallax-banner.liquid:
+  Add data-oldpc-store-rating to .hero-reviews-{{ section.id }}.
+  Add data-oldpc-store-stars to .hero-stars-{{ section.id }}.
+  Add data-oldpc-store-average to .hero-rating-{{ section.id }}.
+  Keep the existing data-bp-store-review-count span.
+  Wrap the configured review label in <span data-oldpc-store-label>...</span>.
+Edit assets/bp-store-review-total.js: at the start of updateTargets(count), add:
+  if (document.documentElement.dataset.oldpcReviewSource === 'desk') return;
 
-FOR AN OLD PC THEME THAT DOES NOT HAVE THE CONNECTOR YET
-Back up the theme first. Merge these changes into your current files; do not
-replace your customized product section with one from a different store.
+See old-pc-installation-guide.pdf for exact before/after examples and JSON.
+Back up the target theme and merge the changes into its existing files. Do not
+replace customized sections with another store's whole file. If a named section
+or expected element is missing, inspect that theme version before editing it.
 
-1. Upload oldpc-review-desk.js to assets and oldpc-review-desk.liquid to snippets.
-2. In layout/theme.liquid, before </body>, add:
-   {% render 'oldpc-review-desk' %}
-3. In config/settings_schema.json, add a settings group named Review Desk with
-   a checkbox id oldpc_review_desk_enabled, label Use Review Desk reviews,
-   default true. Theme settings can then disable the connector.
-4. In sections/main-product.liquid, add this attribute to the existing
-   a.bp-pstars-link (keep its three existing child spans):
-   data-oldpc-product-rating="{{ product.id }}"
-   Add data-oldpc-legacy-widget to the old external #reviews-widget container.
-5. In snippets/card-product.liquid, add this to div.bp-card-rating
-   (keep its existing three child spans):
-   data-oldpc-product-rating="{{ card_product.id }}"
-6. In sections/bp-product-reviews.liquid, add to div#bp-reviews:
-   data-oldpc-review-section data-oldpc-section-id="{{ section.id }}"
-   data-heading="Customer Reviews"
-   Its existing styles and original markup stay in place. The connector renders
-   approved product-specific reviews inside this same section.
-7. In sections/ss-parallax-banner.liquid, add these attributes:
-   .hero-reviews-{{ section.id }}: data-oldpc-store-rating
-   .hero-stars-{{ section.id }}: data-oldpc-store-stars
-   .hero-rating-{{ section.id }}: data-oldpc-store-average
-   Keep the existing [data-bp-store-review-count] span.
-   Wrap the configured review label in <span data-oldpc-store-label>...</span>.
-8. In assets/bp-store-review-total.js, at the start of updateTargets(count), add:
-   if (document.documentElement.dataset.oldpcReviewSource === 'desk') return;
-   This prevents the old generated counter overwriting the approved-review total.
-
-PUBLISHING AND TESTING
-Use Add store in Review Desk, choose brand Old PC and enter that store’s own
-permanent Shopify address and public website. Burnaby is dtcnc7-vc.myshopify.com
-and its current website is https://burnabypeptides.com. Import the store’s catalog
-and genuine reviews, then approve records and enable publishing. There is no
-automatic Burnaby setup card. Deleting a store keeps the brand but erases the
-store data permanently. A public-domain change only requires updating Public
-store website; it does not require deleting or re-registering the store.
-
-With publishing enabled, zero approved reviews means zero reviews, never a
-generated count. The hero summary is hidden until approved catalog-linked
-reviews exist. Its average is weighted across all such reviews in this store.
-Product cards and product-page ratings use each product's own reviews.
-
-Changes refresh every five seconds while the page is visible. Product reviews
-load 25 at a time; Show more reviews loads the next page. Missing dates stay empty.
-Pausing publishing or disabling the theme toggle returns to the original theme
-review displays. Those original displays still contain embedded testimonials
-and generated numbers, so they are not Review Desk customer data.
-
-An unregistered store also keeps its original displays. A transient feed error
-keeps the last successfully loaded reviews visible. Register the correct store
-and check Store connection's storefront activity after opening a product page.
+BEHAVIOR
+- Each theme reads shop.permanent_domain and product.id automatically.
+- Register each store under Old PC, import its catalog and genuine reviews,
+  approve them and enable publishing. Burnaby's public site is burnabypeptides.com.
+- The homepage picks up to 12 unique random approved catalog-linked customer
+  reviews from this store. All ratings are eligible. Selection stays steady
+  during the page visit; edits update and withdrawn reviews are replaced.
+- The original homepage and product marquee markup/CSS/animation is retained.
+  Their selected sets repeat twice for seamless loops. Product reviews load all
+  pages automatically; no new scrollbar or Show more button is added.
+- Ratings display 5/5 for a whole number, and 4.7/5 for a fractional average.
+- The head snippet hides embedded cards and generated ratings before first
+  paint. No spinner or hard-coded testimonial is shown during the first load.
+  Initial failures show a neutral state; later failures retain loaded reviews.
+- Dates and product labels come from actual records. No locations or purchase
+  verification are invented. Embedded template cards are not imported as data.
+- Zero approved product reviews means No reviews yet. A homepage carousel with
+  no eligible reviews is hidden. The hero also hides its zero-review summary.
+- Pausing publishing, disabling the theme toggle, or using an unregistered
+  store restores the original theme fallback, including its embedded content.
+- Updates refresh about every five seconds while the page is visible.
+- Public-domain changes use Public store website / Save store details. Do not
+  delete the store just to change a public domain. Its brand remains available
+  after store deletion; deleted store data is not restored.

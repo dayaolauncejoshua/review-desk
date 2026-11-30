@@ -1,5 +1,11 @@
 {%- if settings.oldpc_review_desk_enabled != false -%}
-<div hidden data-oldpc-review-config data-shop="{{ shop.permanent_domain | escape }}" data-product="{{ product.id }}" data-enabled="true"></div>
-<style>[data-oldpc-store-rating][hidden],[data-oldpc-legacy-widget][hidden]{display:none!important}</style>
+<script type="application/json" data-oldpc-review-config data-shop="{{ shop.permanent_domain | escape }}" data-product="{{ product.id }}" data-enabled="true">{}</script>
+<script>document.documentElement.dataset.oldpcReviewSource='pending';</script>
+<style>
+[data-oldpc-store-rating][hidden],[data-oldpc-legacy-widget][hidden],[data-oldpc-home-reviews][hidden]{display:none!important}
+:is(html[data-oldpc-review-source="pending"],html[data-oldpc-review-source="error"]) :is([data-oldpc-product-rating],[data-oldpc-store-rating],[data-oldpc-review-section] [class*="bp-prv-track-"],[data-oldpc-review-section] [class*="bp-prv-meta-"],[data-oldpc-home-reviews] [class*="bp-rm-track-"],[data-oldpc-home-label]){visibility:hidden}
+html[data-oldpc-review-source="desk"] :is([data-oldpc-review-section]:not([data-oldpc-ready]) [class*="bp-prv-track-"],[data-oldpc-home-reviews]:not([data-oldpc-ready]) [class*="bp-rm-track-"]){visibility:hidden}
+[data-oldpc-error]{max-width:1100px;margin:20px auto;padding:0 24px;font-size:13px}
+</style>
 <script src="{{ 'oldpc-review-desk.js' | asset_url }}" defer="defer"></script>
 {%- endif -%}
