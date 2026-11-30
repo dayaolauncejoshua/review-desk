@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {writeFileSync} from 'node:fs';
+const base='http://127.0.0.1:5173',run=crypto.randomUUID();let cookie='';
+async function api(path,data){const r=await fetch(base+'/api/'+path,{method:data===undefined?'GET':'POST',headers:{Cookie:cookie,...(data===undefined?{}:{Origin:base,'X-Review-Desk':'1','Content-Type':'application/json'})},body:data===undefined?undefined:JSON.stringify(data)});const result=await r.json();assert.ok(r.ok,result.error);return result;}
+assert.equal((await fetch(base+'/api/stores/families')).status,401);
+const login=await fetch(base+'/signin-with-chatgpt?return_to=/',{redirect:'manual'});cookie=login.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');await api('bootstrap',{});
+const family='TEST Retained '+run,domain='qa-retained-'+run+'.myshopify.com';
+const created=await api('stores',{name:'TEST Retained Store',domain,website:'https://previous.example.com',brandFamily:family}),id=created.id;
+await api('catalog/import?brand='+id,{sourceStore:domain,catalog:{products:[{id:'88776655',handle:'test-product',title:'TEST Product'}]}});
+await api('imports/apply?brand='+id,{csv:'source_review_id,product_id,author,rating,body\n'+run+',88776655,TEST Owner,5,TEST preserved review '+run,filename:'TEST.csv',genuine:true});
+const row=(await api('reviews?brand='+id)).reviews[0];await api('reviews/moderate?brand='+id,{id:row.id,version:1,status:'approved'});await api('connection/publishing?brand='+id,{enabled:true});
+const before=(await api('reviews?brand='+id)).reviews;
+let saved=await api('connection/reconnect?brand='+id,{domain,expectedDomain:domain,website:'https://current.example.com',confirmReconnect:false});
+assert.equal(saved.store.website,'https://current.example.com');assert.equal(saved.store.id,id);assert.equal(saved.store.publishing_enabled,1);assert.deepEqual((await api('reviews?brand='+id)).reviews,before);console.log('PASS public-domain update preserves identity, approval, catalog, review content and publishing.');
+assert.ok((await api('stores/families')).families.includes(family));
+await api('stores/delete',{id,confirmDomain:domain,confirmDelete:true,confirmDataLoss:true});assert.ok((await api('stores/families')).families.includes(family));assert.ok((await api('me')).families.includes(family));assert.ok(!(await api('me')).brands.some(s=>s.id===id));console.log('PASS deleting the last store keeps its brand permanently without retaining the deleted store.');
+const fresh=await api('stores',{name:'TEST New Store',domain,website:'https://new.example.com',brandFamily:family});assert.notEqual(fresh.id,id);assert.equal((await api('reviews?brand='+fresh.id)).total,0);console.log('PASS adding a store to the retained brand creates the requested fresh store without old records.');
+const renamed=family+' renamed';await api('connection/settings?brand='+fresh.id,{name:'TEST New Store',website:'https://new.example.com',brandFamily:renamed});const families=(await api('stores/families')).families;assert.ok(families.includes(family)&&families.includes(renamed));console.log('PASS moving a store to another brand preserves both brand choices.');
+await api('connection/settings?brand='+fresh.id,{name:'TEST Empty Brand UI',website:'https://new.example.com',brandFamily:family});
+const bio=await api('stores/connect-oldpc',{});await api('connection/reconnect?brand='+bio.id,{domain:'dtcnc7-vc.myshopify.com',expectedDomain:'dtcnc7-vc.myshopify.com',website:'https://burnabypeptides.store',confirmReconnect:false});
+writeFileSync('outputs/domain-fix/test-context.json',JSON.stringify({family,id:fresh.id,domain,burnabyId:bio.id}));

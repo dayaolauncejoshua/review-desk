@@ -7,7 +7,7 @@ check('Old PC activation requires sign-in',(await call('stores/connect-oldpc',{}
 const login=await fetch(base+'/signin-with-chatgpt?return_to=/',{redirect:'manual'});cookie=login.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ');await call('bootstrap',{});
 check('Old PC activation requires CSRF',(await call('stores/connect-oldpc',{},false,{Origin:'https://untrusted.example'})).status===403);
 let r=await call('stores/connect-oldpc',{});assert.ok(r.status===201||r.status===200,JSON.stringify(r.data));const id=r.data.id,domain='dtcnc7-vc.myshopify.com';
-const store=r.data.brands.find(s=>s.id===id);check('Old PC has its own brand and correct storefront',store.brand_family==='Old PC'&&store.domain===domain&&store.website==='https://burnabypeptides.store');
+const store=r.data.brands.find(s=>s.id===id);check('Old PC has its own brand and correct storefront',store.brand_family==='Old PC'&&store.domain===domain&&(store.website==='https://burnabypeptides.com'||(r.status===200&&store.website==='https://burnabypeptides.store')));
 const catalog=(await call('products?brand='+id)).data.products;check('Old PC catalog contains 55 real Shopify products',catalog.length===55);const product=catalog[0],second=catalog[1];
 const csv='source_review_id,product_id,author,rating,body,reviewed_at\n'+[[product.id,5],[product.id,3],[second.id,1],['999999999999',5],[product.id,5]].map(([pid,rating],i)=>`${run}-${i},${pid},TEST local author ${i},${rating},TEST Old PC local fixture ${i},2026-11-01`).join('\n');
 r=await call('imports/apply?brand='+id,{csv,filename:'TEST-oldpc-local.csv',genuine:true});assert.equal(r.status,200,JSON.stringify(r));

@@ -3,6 +3,9 @@ import { sqliteTable, text, integer, uniqueIndex, index, primaryKey } from 'driz
 export const workspaces = sqliteTable('workspaces', {
   id: text('id').primaryKey(), ownerId: text('owner_id').notNull(), createdAt: text('created_at').notNull(),
 });
+export const brandFamilies = sqliteTable('brand_families', {
+  name: text('name').primaryKey(), createdAt: text('created_at').notNull(),
+});
 export const brands = sqliteTable('brands', {
   id: text('id').primaryKey(), name: text('name').notNull(), domain: text('domain').notNull(),
   website: text('website').notNull(), catalogAt: text('catalog_at'), createdAt: text('created_at').notNull(),

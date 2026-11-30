@@ -42,10 +42,13 @@ replace your customized product section with one from a different store.
    This prevents the old generated counter overwriting the approved-review total.
 
 PUBLISHING AND TESTING
-Use Review Desk's Connect Old PC Burnaby button for the prepared store,
-dtcnc7-vc.myshopify.com (burnabypeptides.store). This loads the catalog and enables
-the approved-review feed. It does not import testimonials or create reviews.
-Other Old PC stores use Add store and their own permanent Shopify address.
+Use Add store in Review Desk, choose brand Old PC and enter that store’s own
+permanent Shopify address and public website. Burnaby is dtcnc7-vc.myshopify.com
+and its current website is https://burnabypeptides.com. Import the store’s catalog
+and genuine reviews, then approve records and enable publishing. There is no
+automatic Burnaby setup card. Deleting a store keeps the brand but erases the
+store data permanently. A public-domain change only requires updating Public
+store website; it does not require deleting or re-registering the store.
 
 With publishing enabled, zero approved reviews means zero reviews, never a
 generated count. The hero summary is hidden until approved catalog-linked

@@ -49,6 +49,7 @@ async function getBrands(draft = false) {
     (SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count
     FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.removed_at IS NULL ORDER BY b.created_at,b.id`).all()).results;
 }
+async function getFamilies(){return (await database().prepare("SELECT name FROM brand_families UNION SELECT brand_family name FROM brands UNION SELECT 'Lexar' UNION SELECT 'Bionova' UNION SELECT 'Old PC' ORDER BY name").all<{name:string}>()).results.map(row=>row.name);}
 type ImportRecord = { id: string; product: string; title: string; sourceId: string | null; author: string; rating: number; text: string; date: string | null; hash: string; duplicate: boolean };
 async function prepareImport(csv: string, brand: string) {
   const rows = parseCsv(csv);
@@ -202,10 +203,11 @@ async function route(request: Request, context: { params: Promise<{ path: string
     if (path === 'me' && request.method === 'GET') {
       if (workspace && workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
       const brands = workspace ? await getBrands(draft) : [];
-      return json({ ready: !!workspace && (!draft || brands.length>0), brands, user: { name: user.displayName, email: user.email }, storefrontActive: false, draftFeedEnabled: variables().REVIEW_DESK_DRAFT_PUBLIC === '1' });
+      return json({ ready: !!workspace && (!draft || brands.length>0), brands, families:workspace&&!draft?await getFamilies():[], user: { name: user.displayName, email: user.email }, storefrontActive: false, draftFeedEnabled: variables().REVIEW_DESK_DRAFT_PUBLIC === '1' });
     }
     if (!workspace) throw new AppError(409, 'Create your review workspace first.');
     if (workspace.owner_id !== user.userId) throw new AppError(403, 'You do not have access to this workspace.');
+    if(!draft&&path==='stores/families'&&request.method==='GET')return json({families:await getFamilies()});
     if (!draft && (path === 'stores/inactive' || path === 'stores/removed') && request.method === 'GET') {
       const rows=await db.prepare('SELECT b.*,s.removed_at,(SELECT count(*) FROM reviews r WHERE r.brand_id=b.id) review_count,(SELECT count(*) FROM products p WHERE p.brand_id=b.id) product_count FROM brands b JOIN registered_stores s ON s.brand_id=b.id WHERE s.removed_at IS NOT NULL ORDER BY s.removed_at DESC').all();
       return json({stores:rows.results});
@@ -228,6 +230,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
       const nextBrands=(await getBrands()).filter(row=>row.id!==id);
       const guard='EXISTS (SELECT 1 FROM registered_stores s WHERE s.brand_id=? AND s.shop_domain=?)';
       const result=await db.batch([
+        db.prepare('INSERT INTO brand_families(name,created_at) SELECT b.brand_family,? FROM brands b WHERE b.id=? AND '+guard+' ON CONFLICT(name) DO NOTHING').bind(now,id,id,domain),
         db.prepare('DELETE FROM reviews WHERE brand_id=? AND '+guard).bind(id,id,domain),
         db.prepare('DELETE FROM audit_events WHERE brand_id=? AND '+guard).bind(id,id,domain),
         db.prepare('DELETE FROM import_batches WHERE brand_id=? AND '+guard).bind(id,id,domain),
@@ -236,7 +239,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
         db.prepare('DELETE FROM registered_stores WHERE brand_id=? AND shop_domain=?').bind(id,domain),
         db.prepare('DELETE FROM brands WHERE id=? AND NOT EXISTS (SELECT 1 FROM registered_stores s WHERE s.brand_id=?)').bind(id,id),
       ]);
-      if(!result[6].meta.changes)throw new AppError(409,'This store changed during deletion. Refresh before trying again.');
+      if(!result[result.length-1].meta.changes)throw new AppError(409,'This store changed during deletion. Refresh before trying again.');
       return json({deleted:true,id,brands:nextBrands});
     }
     if (!draft && path === 'stores/connect-bionova' && request.method === 'POST') {
@@ -271,7 +274,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
       const statements=existing?[
         db.prepare('UPDATE brands SET brand_family=? WHERE id=?').bind('Old PC',id),
       ]:[
-        db.prepare('INSERT INTO brands(id,name,domain,website,brand_family,created_at) VALUES (?,?,?,?,?,?)').bind(id,'Old PC Burnaby',domain,'https://burnabypeptides.store','Old PC',now),
+        db.prepare('INSERT INTO brands(id,name,domain,website,brand_family,created_at) VALUES (?,?,?,?,?,?)').bind(id,'Old PC Burnaby',domain,'https://burnabypeptides.com','Old PC',now),
         db.prepare('INSERT INTO registered_stores(brand_id,shop_domain,publishing_enabled,created_at) VALUES (?,?,1,?)').bind(id,domain,now),
       ];
       for(const product of oldpcCatalog)statements.push(db.prepare('INSERT INTO products(brand_id,id,handle,title,image,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at').bind(id,product.id,product.handle,product.title,product.image,now));
@@ -287,6 +290,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
       const id = 'store-' + crypto.randomUUID().replaceAll('-','');
       try {
         await db.batch([
+          db.prepare('INSERT INTO brand_families(name,created_at) VALUES (?,?) ON CONFLICT(name) DO NOTHING').bind(family,now),
           db.prepare('INSERT INTO brands(id,name,domain,website,created_at,brand_family) VALUES (?,?,?,?,?,?)').bind(id,name,domain,website,now,family),
           db.prepare('INSERT INTO registered_stores(brand_id,shop_domain,created_at) VALUES (?,?,?)').bind(id,domain,now),
           db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),id,user.userId,'store_registered',domain,now),
@@ -340,6 +344,7 @@ async function route(request: Request, context: { params: Promise<{ path: string
         if (data.domain!==undefined||data.shop_domain!==undefined||data.id!==undefined) throw new AppError(400,'The Shopify store identifier cannot be reassigned. Add or select another store.');
         const name=cleanText(data.name,'Store name',100),website=storeWebsite(data.website,config.domain),family=data.brandFamily===undefined?config.brand_family:cleanText(data.brandFamily,'Brand',80);
         await db.batch([
+          db.prepare('INSERT INTO brand_families(name,created_at) VALUES (?,?),(?,?) ON CONFLICT(name) DO NOTHING').bind(config.brand_family,now,family,now),
           db.prepare('UPDATE brands SET name=?,website=?,brand_family=? WHERE id=?').bind(name,website,family,brand),
           ...(website!==config.website?[db.prepare('UPDATE registered_stores SET last_storefront_seen_at=NULL,last_storefront_product_id=NULL WHERE brand_id=?').bind(brand)]:[]),
           db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'store_settings_updated',JSON.stringify({name,website,brandFamily:family}),now),

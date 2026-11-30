@@ -17,7 +17,7 @@ async function until(expression){const start=Date.now();while(Date.now()-start<4
 try{
  await send('Page.enable');await send('Runtime.enable');await send('Network.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
  await send('Fetch.enable',{patterns:[{urlPattern:'https://brand-review-desk.broadsunbird.chatgpt.site/api/storefront-reviews*',requestStage:'Request'}]});
- await send('Page.navigate',{url:'https://burnabypeptides.store/products/'+context.product.handle+'?preview_theme_id=183135895799'});
+ await send('Page.navigate',{url:'https://burnabypeptides.com/products/'+context.product.handle+'?preview_theme_id=183135895799'});
  await until('document.documentElement.dataset.oldpcReviewSource==="desk"&&document.querySelector("[data-oldpc-review-section]")?.textContent.includes("TEST local author")');
  await evaluate('document.querySelector(".age-verify-yes")?.click()');
  const detail=await(await fetch(base+'/api/storefront-reviews?shop='+context.domain+'&product_id='+context.product.id)).json();
@@ -34,7 +34,7 @@ try{
  mode='paused';await evaluate('window.oldpcReviewDesk.refresh()');await until('document.documentElement.dataset.oldpcReviewSource==="legacy"');assert.ok(await evaluate('document.querySelector("[data-oldpc-review-section]").textContent.includes("marcus T.")'));console.log('PASS pausing restores the original embedded review section.');
  mode='real';await evaluate('window.oldpcReviewDesk.refresh()');await until('document.querySelector("[data-oldpc-review-section]")?.textContent.includes("TEST local author")');console.log('PASS re-enabling publishing replaces the restored legacy cards again.');
  mode='empty';await evaluate('window.oldpcReviewDesk.refresh()');await until('document.querySelector("[data-oldpc-review-section]")?.textContent.includes("No reviews yet")');assert.ok(await evaluate('!document.querySelector("[data-oldpc-review-section]").textContent.includes("marcus T.")'));console.log('PASS enabled stores with zero approved reviews never display generated counts or embedded cards.');
- mode='real';await send('Page.navigate',{url:'https://burnabypeptides.store/?preview_theme_id=183135895799'});await until('document.documentElement.dataset.oldpcReviewSource==="desk"&&document.querySelector("[data-oldpc-store-average]")');
+ mode='real';await send('Page.navigate',{url:'https://burnabypeptides.com/?preview_theme_id=183135895799'});await until('document.documentElement.dataset.oldpcReviewSource==="desk"&&document.querySelector("[data-oldpc-store-average]")');
  const index=await(await fetch(base+'/api/storefront-reviews?shop='+context.domain)).json();assert.equal(await evaluate('document.querySelector("[data-oldpc-store-average]").textContent'),Number(index.average).toFixed(1)+'/5');assert.equal(await evaluate('document.querySelector("[data-bp-store-review-count]").textContent'),new Intl.NumberFormat('en').format(index.total));console.log('PASS hero total and weighted rating match the same store’s approved customer reviews.');
  assert.deepEqual(errors,[]);console.log('PASS no connector runtime exceptions.');
 }finally{await send('Browser.close').catch(()=>{});ws.close();}
