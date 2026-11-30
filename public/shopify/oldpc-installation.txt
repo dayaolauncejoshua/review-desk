@@ -1,4 +1,9 @@
-OLD PC REVIEW DESK CONNECTOR — V2 (30 NOVEMBER 2026)
+OLD PC REVIEW DESK CONNECTOR — V2.1 (30 NOVEMBER 2026)
+
+COPY THE TWO CONNECTOR FILES FROM THIS ZIP, NOT FROM THE PDF.
+PDF line wrapping can insert whitespace or drop hyphens in CSS attributes.
+Open each supplied .js/.liquid file in a text editor and copy its full contents.
+Keep data-shop="{{ shop.permanent_domain | escape }}" on one physical line.
 
 UPGRADE AN EXISTING INSTALLATION
 1. Replace assets/oldpc-review-desk.js and snippets/oldpc-review-desk.liquid with

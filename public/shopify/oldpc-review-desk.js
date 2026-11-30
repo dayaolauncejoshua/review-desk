@@ -3,7 +3,7 @@
   if (window.oldpcReviewDesk) return;
   const config = document.querySelector('[data-oldpc-review-config]');
   if (!config || config.dataset.enabled === 'false') return;
-  const shop = config.dataset.shop, product = config.dataset.product;
+  const shop = (config.dataset.shop || '').trim().toLowerCase(), product = (config.dataset.product || '').trim();
   const base = 'https://brand-review-desk.broadsunbird.chatgpt.site/api/storefront-reviews';
   const originals = new Map(), models = new Map();
   const number = new Intl.NumberFormat(document.documentElement.lang || 'en', {maximumFractionDigits: 1});
@@ -29,7 +29,7 @@
   function model(root,home) {
     if(models.has(root))return models.get(root);
     remember(root);
-    const prefix=home?'bp-rm-':'bp-prv-',suffix=root.dataset.oldpcSectionId;
+    const prefix=home?'bp-rm-':'bp-prv-',suffix=(root.dataset.oldpcSectionId||'').trim();
     const find=(name,within=root)=>within.querySelector('.'+CSS.escape(prefix+name+'-'+suffix));
     const track=find('track'),prototype=find('card',track);
     if(!track||!prototype)throw Error('Original Old PC carousel markup is missing.');
@@ -116,7 +116,7 @@
       const records=details?await productReviews(details):[];if(disposed)return;
       const byProduct=new Map(index.products.map(row=>[String(row.id),row]));if(details)byProduct.set(product,details);
       document.querySelectorAll('[data-oldpc-product-rating]').forEach(node=>{
-        const row=byProduct.get(node.dataset.oldpcProductRating)||{total:0,average:null},main=node.matches('a');
+        const row=byProduct.get((node.dataset.oldpcProductRating||'').trim())||{total:0,average:null},main=node.matches('a');
         stars(node.children[0],row.average||0);text(node.children[1],row.total?rating(row.average)+(main?'/5':''):'');
         text(node.children[2],main?'('+count(row.total)+' '+(row.total===1?'review':'reviews')+')':'('+count(row.total)+')');
       });

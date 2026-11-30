@@ -1,0 +1,12 @@
+{
+  "name": "Review Desk",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "oldpc_review_desk_enabled",
+      "label": "Use Review Desk reviews",
+      "default": true,
+      "info": "Publish approved store reviews."
+    }
+  ]
+}
