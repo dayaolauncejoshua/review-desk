@@ -11,6 +11,15 @@ globalThis.fetch = async () => { requests++; throw Error('Demo must never send a
 const csv = readFileSync('public/demo/lexar-demo-reviews.csv', 'utf8');
 beforeEach(() => { memory.clear(); requests = 0; });
 
+test('demo rating edits validate, preserve records and audit previous rating locally',async()=>{
+ const row=(await demoApi('reviews?brand=lexar')).reviews[0],previous={...row},rating=row.rating===1?5:1;
+ for(const invalid of [0,6,1.5,'5',null])await assert.rejects(demoApi('reviews/rating?brand=lexar',{id:row.id,version:row.version,rating:invalid}));
+ const result=await demoApi('reviews/rating?brand=lexar',{id:row.id,version:row.version,rating});assert.equal(result.review.rating,rating);assert.equal(result.review.version,previous.version+1);
+ for(const key of ['body','source','author','reviewed_at','status','id'])assert.equal(result.review[key],previous[key]);
+ await assert.rejects(demoApi('reviews/rating?brand=lexar',{id:row.id,version:previous.version,rating:previous.rating}),/another tab/);
+ const event=(await demoApi('audit?brand=lexar')).events[0];assert.equal(event.action,'review_rating_changed');assert.deepEqual(JSON.parse(event.detail),{before:previous.rating,after:rating});assert.equal(requests,0);
+});
+
 test('demo imported-text editing preserves status and records old text locally',async()=>{
  const row=(await demoApi('reviews?brand=lexar')).reviews[0];const result=await demoApi('reviews/edit?brand=lexar',{id:row.id,version:row.version,text:'TEST corrected local demo text'});assert.equal(result.review.body,'TEST corrected local demo text');assert.equal(result.review.status,row.status);assert.equal(result.review.reviewed_at,row.reviewed_at);assert.equal(result.review.version,row.version+1);
  await assert.rejects(demoApi('reviews/edit?brand=lexar',{id:row.id,version:row.version,text:'TEST stale text'}));const history=(await demoApi('audit?brand=lexar')).events[0];assert.equal(JSON.parse(history.detail).before,row.body);assert.equal(requests,0);

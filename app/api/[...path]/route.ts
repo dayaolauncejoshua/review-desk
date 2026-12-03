@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '../../chatgpt-auth';
 import bionovaCatalog from '@/lib/integrations/bionova.json';
 import oldpcCatalog from '@/lib/integrations/oldpc.json';
-import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, editedReviewDate, editableReviewText, validProxySignature, reviewPicks, type ReviewPick, type ReviewRow } from '@/lib/reviews';
+import { AppError, BRAND_DEFAULTS, STATUSES, assertBrand, shopDomain, storeWebsite, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, editedReviewDate, editableReviewText, editableReviewRating, validProxySignature, reviewPicks, type ReviewPick, type ReviewRow } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -449,6 +449,20 @@ async function route(request: Request, context: { params: Promise<{ path: string
       }
       const result=statements.length?await db.batch(statements):[];let changed=0;for(let i=0;i<result.length;i+=2){if(result[i].meta.changes)changed++;else conflicts++;}
       return json({changed,unchanged,missing,conflicts,processed:items.length});
+    }
+    if (path === 'reviews/rating' && request.method === 'POST') {
+      const data=await body(request),id=cleanText(data.id,'Review ID',100),version=data.version,rating=editableReviewRating(data.rating);
+      if(typeof version!=='number'||!Number.isInteger(version)||version<1)throw new AppError(400,'Invalid review version.');
+      const existing=await db.prepare('SELECT * FROM reviews WHERE id=? AND brand_id=?').bind(id,brand).first<ReviewRow>();
+      if(!existing)throw new AppError(404,'Review not found for this store.');
+      if(existing.version!==version)throw new AppError(409,'This review changed in another tab. Close it, refresh, and try again.');
+      if(existing.rating===rating)return json({review:existing,unchanged:true});
+      const result=await db.batch([
+        db.prepare('UPDATE reviews SET rating=?,version=version+1 WHERE id=? AND brand_id=? AND version=?').bind(rating,id,brand,version),
+        db.prepare('INSERT INTO audit_events(id,brand_id,review_id,actor_id,action,detail,created_at) SELECT ?,?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),brand,id,user.userId,'review_rating_changed',JSON.stringify({before:existing.rating,after:rating}),now),
+      ]);
+      if(!result[0].meta.changes)throw new AppError(409,'This review changed in another tab. Close it, refresh, and try again.');
+      return json({review:{...existing,rating,version:version+1}});
     }
     if (path === 'reviews/edit' && request.method === 'POST') {
       const data=await body(request),id=cleanText(data.id,'Review ID',100),version=data.version;

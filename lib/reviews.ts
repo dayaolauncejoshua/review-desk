@@ -16,6 +16,10 @@ export type ReviewRow = {
   reviewed_at: string | null; received_at: string; version: number; batch_id: string | null;
 };
 export class AppError extends Error { constructor(public status: number, message: string) { super(message); } }
+export function editableReviewRating(value:unknown):number {
+  if(typeof value!=='number'||!Number.isInteger(value)||value<1||value>5)throw new AppError(400,'Choose a whole star rating from 1 to 5.');
+  return value;
+}
 export function assertBrand(value: unknown): string {
   if (typeof value !== 'string' || !/^(?:lexar|store-[a-f0-9]{32})$/.test(value)) throw new AppError(400, 'Choose a registered store.');
   return value;

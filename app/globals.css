@@ -41,3 +41,5 @@
 .permanent-store-dialog strong{overflow-wrap:anywhere}.permanent-store-dialog p[role=status]{display:flex;align-items:center;gap:10px}
 
 .no-active-stores>.brand-picker{max-width:360px;padding:20px;margin-bottom:28px;border-radius:10px;background:#22212c}
+
+.review-rating-editor{margin:20px 0;padding:18px 0;border-block:1px solid var(--line)}.rating-editor-controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:10px}.rating-options{display:flex;gap:2px}.rating-option{display:grid;place-items:center;width:44px;height:44px;border:1px solid transparent;border-radius:7px;background:transparent;color:#b77916;cursor:pointer}.rating-option[aria-pressed=true]{border-color:var(--purple);background:#f3efff}.rating-option:focus-visible{outline:2px solid var(--purple);outline-offset:2px}.rating-option:disabled{cursor:wait;opacity:.6}
