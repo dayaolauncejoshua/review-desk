@@ -1,3 +1,4 @@
+import {catalogProducts,saveCatalog} from '@/lib/catalog';
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '../../chatgpt-auth';
 import bionovaCatalog from '@/lib/integrations/bionova.json';
@@ -375,38 +376,24 @@ async function route(request: Request, context: { params: Promise<{ path: string
       const data=await body(request);
       if(data.sourceStore!==config.domain)throw new AppError(400,'The catalog must belong to the selected Shopify store.');
       const catalog=data.catalog as {products?:unknown[]}|undefined;
-      if(!catalog||!Array.isArray(catalog.products)||!catalog.products.length||catalog.products.length>5000)throw new AppError(400,'Upload a Shopify product catalog JSON containing 1–5,000 products.');
-      const ids=new Set<string>(),handles=new Set<string>();
-      const items=catalog.products.map(value=>{
-        const item=value as {id:unknown;handle:unknown;title:unknown;images?:{src:string}[]};
-        const id=productId(item.id),handle=cleanText(item.handle,'Product handle',255),title=cleanText(item.title,'Product title',255);
-        if(!/^[a-z0-9-]+$/.test(handle)||ids.has(id)||handles.has(handle))throw new AppError(400,'Catalog contains invalid or duplicate product identifiers.');
-        ids.add(id);handles.add(handle);
-        const image=item.images?.[0]?.src||null;
-        if(image&&(!image.startsWith('https://')||image.length>2000))throw new AppError(400,'Product image URL must use HTTPS.');
-        return{id,handle,title,image};
-      });
-      for(let start=0;start<items.length;start+=50)await db.batch(items.slice(start,start+50).map(p=>db.prepare('INSERT INTO products(brand_id,id,handle,title,image,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at').bind(brand,p.id,p.handle,p.title,p.image,now)));
-      await db.batch([db.prepare('UPDATE brands SET catalog_at=? WHERE id=?').bind(now,brand),db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'catalog_imported',`${items.length} products uploaded from ${config.domain}`,now)]);
-      return json({count:items.length,brands:await getBrands(draft)});
+      const items=catalogProducts(catalog?.products);
+      const result=await saveCatalog(db,brand,items,now,user.userId,'catalog_imported',items.length+' products uploaded from '+config.domain);
+      return json({count:items.length,...result,brands:await getBrands(draft)});
     }
     if (path === 'catalog/sync' && request.method === 'POST') {
-      const all: { id: string; handle: string; title: string; image: string | null }[] = [];
+      const all: unknown[] = [];
       for (let page = 1; page <= 21; page++) {
         const response = await fetch(`https://${config.domain}/products.json?limit=250&page=${page}`, { headers:{Accept:'application/json'}, signal: AbortSignal.timeout(20000), redirect:'error' });
         if (!response.ok) throw new AppError(502, `Shopify catalog returned ${response.status}. Your reviews have not been changed.`);
         const payload = await response.json() as { products?: { id: number; handle: string; title: string; images?: { src: string }[] }[] };
         if (!Array.isArray(payload.products)) throw new AppError(502, 'The storefront did not return a product catalog.');
         if (page === 21 && payload.products.length) throw new AppError(413, 'This catalog requires an authenticated Shopify connection for more than 5,000 products.');
-        all.push(...payload.products.map(p => ({ id: productId(p.id), handle: p.handle, title: p.title, image: p.images?.[0]?.src || null })));
+        all.push(...payload.products);
         if (payload.products.length < 250) break;
       }
-      for (let start = 0; start < all.length; start += 50) await db.batch(all.slice(start,start+50).map(p => db.prepare('INSERT INTO products(brand_id,id,handle,title,image,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at').bind(brand,p.id,p.handle,p.title,p.image,now)));
-      await db.batch([
-        db.prepare('UPDATE brands SET catalog_at=? WHERE id=?').bind(now,brand),
-        db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,user.userId,'catalog_synced',`${all.length} public products`,now),
-      ]);
-      return json({ count: all.length, brands: await getBrands(draft) });
+      const items=catalogProducts(all);
+      const result=await saveCatalog(db,brand,items,now,user.userId,'catalog_synced',items.length+' public products from '+config.domain);
+      return json({count:items.length,...result,brands:await getBrands(draft)});
     }
     if (path === 'reviews' && request.method === 'GET') {
       const filters = conditions(url.searchParams,brand);
