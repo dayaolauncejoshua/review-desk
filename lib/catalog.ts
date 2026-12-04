@@ -16,18 +16,16 @@ export function catalogProducts(value:unknown):CatalogProduct[]{
  });
 }
 
-// All changes share one D1 transaction. Release incoming handles before assigning
-// them so swaps, renames and recreated Shopify products cannot hit the unique index.
-// Reviews always keep their original product ID, including when a handle is reused.
+// Replace the selected store's complete catalog in one D1 transaction. Reviews
+// keep their original product IDs, even when a product is absent from this snapshot.
 export async function saveCatalog(db:D1Database,brand:string,items:CatalogProduct[],now:string,actor:string,action:string,detail:string){
  const groups=Array.from({length:Math.ceil(items.length/50)},(_,i)=>items.slice(i*50,i*50+50));
- const marker='__review_desk_refresh_'+crypto.randomUUID()+'_';
- const release=groups.map(group=>db.prepare('UPDATE products SET handle=? || id WHERE brand_id=? AND id IN (SELECT value FROM json_each(?))').bind(marker,brand,JSON.stringify(group.map(p=>p.id))));
- const displaced=groups.map(group=>db.prepare('DELETE FROM products WHERE brand_id=? AND handle IN (SELECT value FROM json_each(?))').bind(brand,JSON.stringify(group.map(p=>p.handle))));
  const writes=groups.map(group=>db.prepare("INSERT INTO products(brand_id,id,handle,title,image,updated_at) SELECT ?,json_extract(value,'$.id'),json_extract(value,'$.handle'),json_extract(value,'$.title'),json_extract(value,'$.image'),? FROM json_each(?) WHERE true ON CONFLICT(brand_id,id) DO UPDATE SET handle=excluded.handle,title=excluded.title,image=excluded.image,updated_at=excluded.updated_at").bind(brand,now,JSON.stringify(group)));
- const results=await db.batch([...release,...displaced,...writes,
+ const results=await db.batch([
+  db.prepare('SELECT count(*) removed FROM products WHERE brand_id=? AND id NOT IN (SELECT value FROM json_each(?))').bind(brand,JSON.stringify(items.map(p=>p.id))),
+  db.prepare('DELETE FROM products WHERE brand_id=?').bind(brand),...writes,
   db.prepare('UPDATE brands SET catalog_at=? WHERE id=?').bind(now,brand),
-  db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,actor,action,detail+'; existing reviews retained under their original product IDs.',now),
+  db.prepare('INSERT INTO audit_events(id,brand_id,actor_id,action,detail,created_at) VALUES (?,?,?,?,?,?)').bind(crypto.randomUUID(),brand,actor,action,detail+'; complete catalog replaced; existing reviews retained under their original product IDs.',now),
  ]);
- return {replacedProducts:results.slice(release.length,release.length+displaced.length).reduce((sum,row)=>sum+row.meta.changes,0)};
+ return {removedProducts:Number((results[0].results[0] as {removed:number}).removed)};
 }

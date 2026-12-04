@@ -1,4 +1,5 @@
 import seed from './data.json';
+import {catalogProducts} from '../catalog';
 import { AppError, BRAND_DEFAULTS, STATUSES, cleanText, csvLine, fingerprint, parseCsv, productId, reviewDate, editedReviewDate, editableReviewText, editableReviewRating, reviewPicks, type ReviewRow, type ReviewStatus } from '../reviews';
 
 const STORAGE_KEY = 'lexar-review-desk:demo:v1';
@@ -149,8 +150,7 @@ export async function demoApi<T>(path: string, data?: unknown, signal?: AbortSig
       if (input.sourceStore !== BRAND_DEFAULTS[0].domain) throw new AppError(400, 'Choose the Lexar product catalog.');
       const catalog = input.catalog as { products?: Record<string, unknown>[] };
       if (!Array.isArray(catalog?.products) || !catalog.products.length || catalog.products.length > 5000) throw new AppError(400, 'Choose a valid product catalog JSON.');
-      const products = catalog.products.map(product => ({ id: productId(product.id), handle: cleanText(product.handle, 'Handle', 255), title: cleanText(product.title, 'Title', 255), image: ((product.images as { src: string }[] | undefined)?.[0]?.src) || null }));
-      for (const product of products) { const index = state.products.findIndex(row => row.id === product.id); if (index < 0) state.products.push(product); else state.products[index] = product; }
+      state.products = catalogProducts(catalog.products);
     } else state.products = structuredClone(seed.products);
     state.catalogAt = new Date().toISOString();
     state.events.unshift({ id: crypto.randomUUID(), action: route === 'catalog/sync' ? 'catalog_synced' : 'catalog_imported', detail: `${state.products.length} demo catalog products`, created_at: state.catalogAt });

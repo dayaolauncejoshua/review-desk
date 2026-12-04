@@ -11,6 +11,12 @@ globalThis.fetch = async () => { requests++; throw Error('Demo must never send a
 const csv = readFileSync('public/demo/lexar-demo-reviews.csv', 'utf8');
 beforeEach(() => { memory.clear(); requests = 0; });
 
+test('demo catalog upload replaces every product while retaining reviews',async()=>{
+ const before=(await demoApi('reviews?brand=lexar')).reviews;
+ await demoApi('catalog/import?brand=lexar',{sourceStore:'434ean-aa.myshopify.com',catalog:{products:[{id:'88776655',handle:'test-replacement',title:'TEST Replacement'}]}});
+ const products=(await demoApi('products?brand=lexar')).products;assert.equal(products.length,1);assert.equal(products[0].id,'88776655');assert.deepEqual((await demoApi('reviews?brand=lexar')).reviews,before);assert.equal(requests,0);
+});
+
 test('demo rating edits validate, preserve records and audit previous rating locally',async()=>{
  const row=(await demoApi('reviews?brand=lexar')).reviews[0],previous={...row},rating=row.rating===1?5:1;
  for(const invalid of [0,6,1.5,'5',null])await assert.rejects(demoApi('reviews/rating?brand=lexar',{id:row.id,version:row.version,rating:invalid}));
