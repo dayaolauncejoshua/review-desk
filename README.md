@@ -1,4 +1,6 @@
-# Lexar Review Desk
+# Review Desk
+
+> **Company handover:** Start with [docs/COMPANY_HANDOVER.md](docs/COMPANY_HANDOVER.md) for the current architecture, local setup and standalone-hosting migration requirements. The original notes below describe earlier project stages and may be outdated. The source matches Sites version 23. No production database or credentials are included, and uploading this repository does not migrate the live app.
 
 Owner-authorized review administration with durable Cloudflare D1 storage and a registry for multiple independent Shopify stores. The existing Lexar records and separate Lexar draft testing workspace are preserved.
 
